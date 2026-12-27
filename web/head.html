@@ -1,0 +1,9 @@
+<meta name="theme-color" content="#160f1a"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><style>html,body{background:#0d0a12;overscroll-behavior:none;-webkit-user-select:none;user-select:none}#ember-turn{display:none;position:fixed;inset:0;z-index:50;background:#120c17;color:#efe4cf;font:600 20px system-ui,sans-serif;align-items:center;justify-content:center;text-align:center;line-height:1.8}@media (orientation:portrait) and (pointer:coarse){#ember-turn{display:flex}}</style><script>
+(function(){var ev=null;window.emberCanInstall=false;
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();ev=e;window.emberCanInstall=true;});
+window.addEventListener('appinstalled',function(){ev=null;window.emberCanInstall=false;});
+/* 瀏覽器規定安裝與全螢幕必須由手勢觸發，所以等下一次放開手指時執行 */
+window.emberInstall=function(){if(!ev)return;var p=ev;var go=function(){window.removeEventListener('pointerup',go);p.prompt();p.userChoice.finally(function(){ev=null;window.emberCanInstall=false;});};try{p.prompt();p.userChoice.finally(function(){ev=null;window.emberCanInstall=false;});}catch(_){window.addEventListener('pointerup',go);}};
+document.addEventListener('DOMContentLoaded',function(){var d=document.createElement('div');d.id='ember-turn';d.textContent='請把手機轉成橫向再開始遊戲';document.body.appendChild(d);});
+document.addEventListener('pointerup',function(){if(!matchMedia('(pointer:coarse)').matches||document.fullscreenElement)return;var r=document.documentElement;if(r.requestFullscreen)r.requestFullscreen().then(function(){screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape').catch(function(){});}).catch(function(){});});
+})();</script>
