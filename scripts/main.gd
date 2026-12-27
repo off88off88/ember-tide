@@ -11,6 +11,7 @@ var sel := 0
 var mode := ""
 var t := 0.0
 var world: World
+var updater: Node
 
 const ORDER := ["knight", "mage", "elf"]
 
@@ -26,7 +27,11 @@ func _ready() -> void:
 			bot.main = self
 			add_child(bot)
 			return
+	updater = load("res://scripts/updater.gd").new()
+	add_child(updater)
 	title()
+	# 標題畫面穩定跑了一下，這個版本就算可用
+	get_tree().create_timer(2.0).timeout.connect(Boot.healthy)
 
 
 func _clear() -> void:
@@ -92,6 +97,10 @@ func title() -> void:
 	Engine.time_scale = 1.0
 	_build_stage()
 	mode = "title"
+	if updater and updater.is_inside_tree():
+		updater.check()   # 上次沒連上的話，回標題時再試一次
+		if OS.has_feature("web") and updater.status == updater.READY:
+			updater.apply()
 	cam.position = Vector3.ZERO
 	cam.basis = Basis.looking_at(Vector3(0, -0.1, -1))
 	cam.current = true
@@ -138,11 +147,7 @@ func title() -> void:
 			get_tree().quit(), 22, false, 300)
 		q.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		v.add_child(q)
-	var ver := UI.label("v" + G.VERSION, 15, UI.DIM)
-	ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	ver.offset_left = -70
-	ver.offset_top = -32
-	ui.add_child(ver)
+	_update_box()
 	start.grab_focus()
 	if OS.has_feature("web"):
 		# 瀏覽器稍後才會通知可以安裝
@@ -151,6 +156,47 @@ func title() -> void:
 		tm.autostart = true
 		tm.timeout.connect(func(): inst.visible = _js("window.emberCanInstall ? 1 : 0") == 1)
 		ui.add_child(tm)
+
+
+## 右下角的版本與更新狀態
+func _update_box() -> void:
+	var v := UI.vbox(6)
+	v.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	v.offset_left = -360
+	v.offset_right = -24
+	v.offset_top = -130
+	v.offset_bottom = -14
+	v.alignment = BoxContainer.ALIGNMENT_END
+	ui.add_child(v)
+	var b := UI.button("", func(): pass, 20, true, 300)
+	b.visible = false
+	v.add_child(b)
+	var l := UI.label("", 16, UI.DIM)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.add_child(l)
+	if updater == null:
+		l.text = "v" + G.VERSION
+		return
+	var U: Script = updater.get_script()
+	b.pressed.connect(func():
+		if updater.status == U.REINSTALL:
+			OS.shell_open(U.PAGE)
+		else:
+			updater.apply())
+	var show := func():
+		var s: String = updater.text()
+		l.text = "v" + G.VERSION + ("　" + s if s != "" else "")
+		b.visible = updater.status in [U.READY, U.REINSTALL]
+		if updater.status == U.REINSTALL:
+			b.text = "開啟下載頁"
+		else:
+			b.text = "重新開啟，套用新版" if updater.can_restart() or OS.has_feature("web") else "關閉遊戲，再打開就是新版"
+	show.call()
+	var tm := Timer.new()
+	tm.wait_time = 0.25
+	tm.autostart = true
+	tm.timeout.connect(show)
+	v.add_child(tm)
 
 
 func _js(code: String):

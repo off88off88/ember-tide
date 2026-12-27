@@ -12,6 +12,7 @@ boot_splash/show_image=false
 config/icon="res://assets/ui/icon.png"
 
 [autoload]
+Boot="*res://scripts/boot.gd"
 G="*res://scripts/g.gd"
 Snd="*res://scripts/snd.gd"
 

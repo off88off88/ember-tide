@@ -1,0 +1,8 @@
+{
+	"build": 0,
+	"base": 1,
+	"src": [
+		"https://off88off88.github.io/ember-tide/update/",
+		"https://raw.githubusercontent.com/off88off88/ember-tide/gh-pages/update/"
+	]
+}

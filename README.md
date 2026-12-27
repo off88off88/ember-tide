@@ -2,7 +2,7 @@
 
 原創中世紀奇幻無雙動作遊戲，用 Godot 4.7.2 製作。手機和電腦都能玩，橫向畫面。
 
-**安裝：** <https://off88off88.github.io/ember-tide/>（會依裝置給你合適的安裝檔）
+**安裝：** <https://off88off88.github.io/ember-tide/>（會依裝置給你合適的安裝檔，裝一次之後會自己更新）
 
 ## 玩法
 
@@ -32,6 +32,13 @@
 
 自動試玩：`godot --headless --fixed-fps 30 -- --smoke --hero=knight --from=1 --to=11`；加 `--plan=moves` 逐招測試、`--plan=unique` 檢查樓層不重複。
 
-推送到 `main` 會自動試玩、打包、發佈（`.github/workflows/build.yml`）。Android 簽章需要在存放庫設定兩個 Actions secrets：`ANDROID_KEYSTORE_B64`、`ANDROID_KEYSTORE_PASSWORD`。
+推送到 `main` 會自動試玩、打包、發佈（`.github/workflows/build.yml`）。
+
+### 自動更新
+
+- 每次發佈都會產生一個內容包（約 4 MB），放在 `gh-pages` 的 `update/`。遊戲在標題畫面背景檢查並下載，下次開啟就是新版；網頁版由瀏覽器更新。
+- `scripts/boot.gd` 負責掛上內容包，新版開不起來會自動退回上一版。這支程式永遠以安裝檔裡的版本執行，更新包換不掉。
+- `project.godot` 的設定（自動載入清單、全域著色器參數、圖示等）在內容包掛上前就讀完了，新增這類設定要在 `g.gd` 的 `_adopt_update()` 用程式補上。
+- 只有換 Godot 版本、改權限或改 `boot.gd` 才需要使用者重裝：把 `build.json` 的 `base` 加 1，並用簽章金鑰重新打包 APK，連同 `base.txt` 放到 `android-base` 分支。
 
 字型為 Noto Sans TC 與 Noto Serif TC 的子集，採 SIL OFL 1.1 授權（`assets/fonts/OFL.txt`）。

@@ -24,11 +24,20 @@ var data := {
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if Boot.active != int(Boot.app.get("build", 0)):
+		_adopt_update()
 	touch_mode = DisplayServer.is_touchscreen_available()
 	_load()
 	if data.quality < 0:
 		data.quality = 0 if is_mobile() else 1
 	_setup_input()
+
+
+## 專案設定在更新包掛上之前就讀完了，要跟著改版的部分在這裡重新套用
+func _adopt_update() -> void:
+	var f: Font = ResourceLoader.load("res://assets/fonts/body.ttf", "", ResourceLoader.CACHE_MODE_REPLACE)
+	if f:
+		ThemeDB.get_default_theme().default_font = f
 
 
 func is_mobile() -> bool:
