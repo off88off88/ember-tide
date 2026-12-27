@@ -156,6 +156,45 @@ static func _fill() -> void:
 	var air := _m(jump, {"hip": Vector3(-6, 1.3, 0)})
 	_lib["elf:ult"] = [[0.0, crouch], [0.12, _m(air, _m(draw, {"spin": 0.0}))], [0.7, _m(air, _m(loose, {"spin": 1440.0}))],
 		[0.8, _m(air, _m(sky, {"spin": 1440.0}))], [0.88, _m(crouch, _m(loose, {"spin": 1440.0}))], [1.0, _m(crouch, _m(loose, {"spin": 1440.0}))]]
+	# ---- 第二版新增：共用身法 ----
+	_lib["*:rise"] = [[0.0, {"hip": Vector3(-6, 0, 0), "tor": Vector3(-6, 0, 0), "aR": Vector3(-60, 0, -40), "aL": Vector3(-60, 0, 40), "lR": Vector3(-62, 0, -6), "kR": Vector3(86, 0, 0), "lL": Vector3(8, 0, 6), "kL": Vector3(34, 0, 0)}], [1.0, {}]]
+	_lib["*:rise"][1][1] = _lib["*:rise"][0][1]
+	_lib["*:fall"] = [[0.0, {"hip": Vector3(8, 0, 0), "tor": Vector3(10, 0, 0), "aR": Vector3(-40, 0, -78), "aL": Vector3(-40, 0, 78), "lR": Vector3(-34, 0, -10), "kR": Vector3(48, 0, 0), "lL": Vector3(14, 0, 10), "kL": Vector3(30, 0, 0)}], [1.0, {}]]
+	_lib["*:fall"][1][1] = _lib["*:fall"][0][1]
+	_lib["*:thrust"] = [
+		[0.0, _m(R, {"tor": Vector3(4, -50, 0), "hd": Vector3(0, 40, 0), "aR": Vector3(10, -30, -20), "eR": Vector3(-96, 0, 0), "wp": Vector3(90, 0, 0)})],
+		[0.22, _m(R, {"tor": Vector3(4, -60, 0), "hd": Vector3(0, 46, 0), "aR": Vector3(24, -30, -20), "eR": Vector3(-106, 0, 0), "wp": Vector3(90, 0, 0)})],
+		[0.38, _m(L, {"tor": Vector3(14, 34, 0), "hd": Vector3(0, -26, 0), "aR": Vector3(-88, -30, 0), "eR": Vector3(0, 0, 0), "wp": Vector3(86, 0, 0), "aL": Vector3(30, 0, 40)})],
+		[1.0, _m(L, {"tor": Vector3(12, 30, 0), "hd": Vector3(0, -22, 0), "aR": Vector3(-84, -28, 0), "eR": Vector3(-6, 0, 0), "wp": Vector3(84, 0, 0), "aL": Vector3(30, 0, 40)})]]
+	_lib["*:cross"] = [
+		[0.0, _m(L, {"tor": Vector3(-6, -44, 0), "aR": Vector3(-150, -40, 0), "eR": Vector3(-30, 0, 0), "wp": Vector3(60, 0, 0)})],
+		[0.26, _m(L, {"tor": Vector3(16, 40, 0), "aR": Vector3(-50, 50, 0), "eR": Vector3(-4, 0, 0), "wp": Vector3(80, 0, 0)})],
+		[0.38, _m(R, {"tor": Vector3(-6, 50, 0), "aR": Vector3(-150, 50, 0), "eR": Vector3(-30, 0, 0), "wp": Vector3(60, 0, 0)})],
+		[0.6, _m(R, {"tor": Vector3(16, -40, 0), "aR": Vector3(-50, -60, 0), "eR": Vector3(-4, 0, 0), "wp": Vector3(80, 0, 0)})],
+		[1.0, _m(R, {"tor": Vector3(14, -44, 0), "aR": Vector3(-46, -66, 0), "eR": Vector3(-8, 0, 0), "wp": Vector3(78, 0, 0)})]]
+	_lib["*:roundkick"] = [
+		[0.0, _m(crouch, {"tor": Vector3(10, -40, 0), "spin": 0.0})],
+		[0.2, {"tor": Vector3(-10, -30, 0), "lR": Vector3(-80, 0, -20), "kR": Vector3(60, 0, 0), "aR": Vector3(-20, 0, -60), "aL": Vector3(-20, 0, 60), "spin": 0.0}],
+		[0.6, {"hip": Vector3(-10, 0.1, 0), "tor": Vector3(-16, 20, 0), "lR": Vector3(-92, 0, -30), "kR": Vector3(4, 0, 0), "lL": Vector3(6, 0, 0), "kL": Vector3(20, 0, 0), "aR": Vector3(-20, 0, -70), "aL": Vector3(-20, 0, 70), "spin": 360.0}],
+		[1.0, _m(L, {"spin": 360.0})]]
+	_lib["*:slide"] = [
+		[0.0, _m(L, {"tor": Vector3(20, 0, 0)})],
+		[0.15, {"hip": Vector3(-34, -0.5, 0), "tor": Vector3(20, -20, 0), "lR": Vector3(-56, 0, 0), "kR": Vector3(4, 0, 0), "lL": Vector3(-70, 0, 8), "kL": Vector3(104, 0, 0), "aL": Vector3(30, 0, 40), "aR": Vector3(-60, -40, 0), "wp": Vector3(70, 0, 0)}],
+		[0.7, {"hip": Vector3(-34, -0.5, 0), "tor": Vector3(20, -20, 0), "lR": Vector3(-56, 0, 0), "kR": Vector3(4, 0, 0), "lL": Vector3(-70, 0, 8), "kL": Vector3(104, 0, 0), "aL": Vector3(30, 0, 40), "aR": Vector3(-60, -40, 0), "wp": Vector3(70, 0, 0)}],
+		[0.85, _m(L, {"tor": Vector3(-14, 20, 0), "aR": Vector3(-168, 0, 0), "eR": Vector3(-4, 0, 0), "wp": Vector3(70, 0, 0)})],
+		[1.0, _m(L, {"aR": Vector3(-150, 0, 0), "wp": Vector3(60, 0, 0)})]]
+	var plunge := {"hip": Vector3(24, 0.1, 0), "tor": Vector3(24, 0, 0), "aR": Vector3(-96, 0, 0), "eR": Vector3(-4, 0, 0), "wp": Vector3(100, 0, 0), "aL": Vector3(-92, 0, 0), "eL": Vector3(-20, 0, 0), "lR": Vector3(20, 0, -8), "kR": Vector3(80, 0, 0), "lL": Vector3(-20, 0, 8), "kL": Vector3(90, 0, 0)}
+	_lib["*:dive"] = [[0.0, _m(plunge, {"tor": Vector3(-24, 0, 0), "aR": Vector3(-186, 0, 0), "aL": Vector3(-170, 0, 0), "wp": Vector3(30, 0, 0)})],
+		[0.14, plunge], [0.68, plunge], [0.76, _m(crouch, {"tor": Vector3(34, 0, 0), "aR": Vector3(-50, 0, 0), "wp": Vector3(70, 0, 0)})], [1.0, _m(crouch, {"tor": Vector3(30, 0, 0), "aR": Vector3(-46, 0, 0), "wp": Vector3(70, 0, 0)})]]
+	var hawk := {"hip": Vector3(-10, 0.7, 0), "tor": Vector3(10, 0, 0), "lR": Vector3(-70, 0, 0), "kR": Vector3(4, 0, 0), "lL": Vector3(-30, 0, 0), "kL": Vector3(100, 0, 0), "aR": Vector3(20, 0, -70), "aL": Vector3(20, 0, 70)}
+	_lib["*:dive2"] = [[0.0, crouch], [0.25, hawk], [0.5, _m(crouch, {"aR": Vector3(20, 0, -60), "aL": Vector3(20, 0, 60)})], [1.0, crouch]]
+	_lib["*:cast2"] = [[0.0, {"tor": Vector3(14, 0, 0), "aR": Vector3(-50, 0, -20), "aL": Vector3(-50, 0, 20)}],
+		[0.36, _m(crouch, {"tor": Vector3(30, 0, 0), "aR": Vector3(-60, 0, -30), "eR": Vector3(0, 0, 0), "aL": Vector3(-60, 0, 30), "eL": Vector3(0, 0, 0)})],
+		[0.6, {"tor": Vector3(-14, 0, 0), "aR": Vector3(-150, 0, -30), "eR": Vector3(-10, 0, 0), "aL": Vector3(-150, 0, 30), "eL": Vector3(-10, 0, 0)}], [1.0, {"tor": Vector3(-10, 0, 0), "aR": Vector3(-140, 0, -30), "aL": Vector3(-140, 0, 30)}]]
+	_lib["*:cry"] = [[0.0, {"tor": Vector3(14, 0, 0), "aR": Vector3(-60, 0, -10), "eR": Vector3(-90, 0, 0), "aL": Vector3(-60, 0, 10), "eL": Vector3(-90, 0, 0)}],
+		[0.35, _m(crouch, {"tor": Vector3(24, 0, 0), "aR": Vector3(-60, 0, 10), "eR": Vector3(-110, 0, 0), "aL": Vector3(-60, 0, -10), "eL": Vector3(-110, 0, 0)})],
+		[0.5, {"tor": Vector3(-20, 0, 0), "hd": Vector3(-18, 0, 0), "aR": Vector3(-120, 0, -60), "eR": Vector3(-10, 0, 0), "aL": Vector3(-120, 0, 60), "eL": Vector3(-10, 0, 0)}],
+		[1.0, {"tor": Vector3(-14, 0, 0), "hd": Vector3(-12, 0, 0), "aR": Vector3(-110, 0, -56), "eR": Vector3(-14, 0, 0), "aL": Vector3(-110, 0, 56), "eL": Vector3(-14, 0, 0)}]]
 	# ---- 共用 ----
 	_lib["*:dodge"] = [
 		[0.0, _m(L, {"tor": Vector3(34, 0, 0), "aR": Vector3(40, 0, -20), "aL": Vector3(40, 0, 20)})],

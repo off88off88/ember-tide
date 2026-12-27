@@ -55,7 +55,8 @@ func _build_stage() -> void:
 		var p := Vector3((i - 1) * 2.7, 0, 5.2 + absf(i - 1) * -0.5)
 		k.cyl(p + Vector3(0, 0.12, 0), 1.15, 1.05, 0.24, Color("4a3f48"), Vector3.ZERO, 16)
 		k.ring(p + Vector3(0, 0.24, 0), 0.98, 0.05, Color("d9b05a"), Vector3(90, 0, 0), 24)
-		var m := HeroModel.create(ORDER[i])
+		var pf = G.data.profiles.get(ORDER[i])
+		var m := HeroModel.create(ORDER[i], Gear.look(pf) if pf else {})
 		m.position = p + Vector3(0, 0.24, 0)
 		stage.add_child(m)
 		models[ORDER[i]] = m
@@ -194,7 +195,7 @@ func _select_ui() -> void:
 	v.add_child(UI.label(info.desc, 19, UI.PAPER))
 	for i in 4:
 		v.add_child(UI.label("%s　%s%s" % [["火力", "耐久", "範圍", "機動"][i], "◆".repeat(info.stars[i]), "◇".repeat(5 - info.stars[i])], 20, UI.GOLD))
-	v.add_child(UI.label("技能　%s・%s\n大招　%s" % [info.s1, info.s2, info.ult], 19, UI.PAPER))
+	v.add_child(UI.label("J %s　K %s　U %s　I %s\n四鍵交叉連出 40 種招式　大招　%s" % [Moves.ROLE[id].J, Moves.ROLE[id].K, Moves.ROLE[id].U, Moves.ROLE[id].I, info.ult], 19, UI.PAPER))
 	var has := G.has_profile(id)
 	var ln := "全新的旅程，從第 1 層開始"
 	if has:

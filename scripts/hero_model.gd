@@ -23,9 +23,14 @@ var spin_yaw := 0.0
 var time := 0.0
 
 
-static func create(hero_id: String) -> HeroModel:
+var look := {}
+var air_pose := 0        # 1 上升 2 下墜
+
+
+static func create(hero_id: String, gear_look := {}) -> HeroModel:
 	var m := HeroModel.new()
 	m.id = hero_id
+	m.look = gear_look
 	m._build()
 	return m
 
@@ -56,6 +61,7 @@ func _build() -> void:
 		"knight": _knight()
 		"mage": _mage()
 		"elf": _elf()
+	_extras()
 	for k in JOINTS:
 		pose[k] = Vector3.ZERO
 	play("idle", 1.0, true)
@@ -104,10 +110,11 @@ func _face(k: MeshKit, skin: Color, eye: Color, brow: Color) -> void:
 
 # ---------- 男騎士 雷昂 ----------
 func _knight() -> void:
-	var steel := Color("aeb9cc")
-	var dark := Color("4a566e")
-	var gold := Color("e3b457")
-	var blue := Color("274b86")
+	var ar := Style.of(id, look, "armor")
+	var steel := ar.metal
+	var dark := ar.dark
+	var gold := ar.trim
+	var blue := ar.cloth
 	var skin := Color("e8b48f")
 	var hair := Color("8a4f28")
 	var k := MeshKit.new()
@@ -122,18 +129,19 @@ func _knight() -> void:
 	k.cyl(Vector3(0, 0.15, 0), 0.19, 0.22, 0.24, dark, Vector3.ZERO, 10, Vector2(1, 0.75))
 	k.ball(Vector3(0, 0.38, 0.01), Vector3(0.29, 0.24, 0.2), steel, Vector3.ZERO, 7, 12)
 	k.box(Vector3(0, 0.36, 0.19), Vector3(0.05, 0.3, 0.05), gold, Vector3(-4, 0, 0))
-	k.box(Vector3(0, 0.42, 0.21), Vector3(0.12, 0.12, 0.04), Color(0.35, 0.75, 1.0, 0.15), Vector3(0, 0, 45))
+	k.box(Vector3(0, 0.42, 0.21), Vector3(0.12, 0.12, 0.04), ar.gem, Vector3(0, 0, 45))
 	k.box(Vector3(0, 0.42, 0.2), Vector3(0.17, 0.17, 0.03), gold, Vector3(0, 0, 45))
 	k.cyl(Vector3(0, 0.56, 0), 0.17, 0.13, 0.1, gold, Vector3.ZERO, 10)
 	k.node(j.tor)
 	k = MeshKit.new()
 	_face(k, skin, Color("2f66b0"), hair.darkened(0.25))
+	var he := Style.of(id, look, "helm")
 	k.ball(Vector3(0, 0.26, -0.035), Vector3(0.235, 0.22, 0.225), hair, Vector3(-14, 0, 0), 6, 10, 0.62)
-	for q in [[-0.13, 0.4, 0.13, 40, 24], [0.0, 0.43, 0.15, 48, 0], [0.12, 0.41, 0.13, 42, -22], [-0.18, 0.36, -0.05, -30, 50], [0.18, 0.36, -0.05, -30, -50], [0.0, 0.43, -0.12, -40, 0], [-0.09, 0.3, -0.2, -100, 10], [0.09, 0.3, -0.2, -100, -10]]:
-		k.cyl(Vector3(q[0], q[1], q[2]), 0.085, 0.0, 0.2, hair, Vector3(q[3], 0, q[4]), 5)
-	k.ring(Vector3(0, 0.29, 0), 0.222, 0.035, gold, Vector3(84, 0, 0), 14)
-	for s in [-1, 1]:
-		k.box(Vector3(0.235 * s, 0.32, -0.02), Vector3(0.03, 0.2, 0.12), steel, Vector3(-24, 0, -10 * s), Vector2(1, 0.3))
+	if he.on or look.is_empty():
+		_knight_helm(k, he, hair)
+	else:
+		for q in [[-0.13, 0.4, 0.13, 40, 24], [0.0, 0.43, 0.15, 48, 0], [0.12, 0.41, 0.13, 42, -22], [-0.18, 0.36, -0.05, -30, 50], [0.18, 0.36, -0.05, -30, -50], [0.0, 0.43, -0.12, -40, 0], [-0.09, 0.3, -0.2, -100, 10], [0.09, 0.3, -0.2, -100, -10]]:
+			k.cyl(Vector3(q[0], q[1], q[2]), 0.085, 0.0, 0.2, hair, Vector3(q[3], 0, q[4]), 5)
 	k.node(j.hd)
 	for s in [-1, 1]:
 		var A := "aR" if s < 0 else "aL"
@@ -143,59 +151,175 @@ func _knight() -> void:
 		k.ball(Vector3(0.03 * s, 0.03, 0), Vector3(0.18, 0.15, 0.17), steel, Vector3(0, 0, -14 * s), 5, 9)
 		k.ball(Vector3(0.05 * s, -0.05, 0), Vector3(0.16, 0.1, 0.15), steel.darkened(0.15), Vector3(0, 0, -14 * s), 4, 9)
 		k.ring(Vector3(0.05 * s, 0.0, 0), 0.165, 0.028, gold, Vector3(90, 0, 0), 12)
+		ar.motif(k, Vector3(0.12 * s, 0.13, 0), Basis(Vector3.BACK, deg_to_rad(-28 * s)) * Basis.from_scale(Vector3(s, 1, 1)), 0.34 * ar.big())
 		k.node(j[A])
 		k = MeshKit.new()
 		k.cyl(Vector3(0, -0.13, 0), 0.07, 0.095, 0.24, steel, Vector3.ZERO, 8)
 		k.cyl(Vector3(0, -0.02, 0), 0.1, 0.1, 0.05, gold, Vector3.ZERO, 8)
 		k.box(Vector3(0, -0.29, 0.01), Vector3(0.11, 0.12, 0.12), dark)
 		k.node(j[E_])
-		_armored_leg(s, steel, dark, gold)
-	# 長劍
-	k = MeshKit.new()
-	k.cyl(Vector3(0, 0, -0.05), 0.026, 0.026, 0.3, Color("5a2f22"), Vector3(90, 0, 0), 8)
-	k.ball(Vector3(0, 0, -0.22), Vector3(0.048, 0.048, 0.048), gold, Vector3.ZERO, 4, 8)
-	k.box(Vector3(0, 0, 0.12), Vector3(0.07, 0.36, 0.06), gold)
-	k.box(Vector3(0, 0, 0.12), Vector3(0.09, 0.09, 0.09), Color(0.35, 0.75, 1.0, 0.1), Vector3(45, 0, 0))
-	k.box(Vector3(0, 0, 0.68), Vector3(0.028, 0.13, 1.08), Color("dfe9f7"))
-	k.box(Vector3(0, 0, 0.62), Vector3(0.036, 0.035, 0.94), Color(0.45, 0.8, 1.0, 0.35))
-	k.cyl(Vector3(0, 0, 1.31), 0.092, 0.0, 0.2, Color("dfe9f7"), Vector3(90, 0, 0), 4, Vector2(0.18, 0.72))
-	k.node(j.wp)
-	_tip(1.35)
+		_armored_leg(s, Style.of(id, look, "boots"))
+	var we := Style.of(id, look, "weapon")
+	_sword(we)
+	blue = we.cloth
+	gold = we.trim
+	steel = we.metal
 	# 鳶形盾
 	k = MeshKit.new()
 	for q in [[1.0, gold, 0.0], [0.88, blue, 0.018]]:
 		var sc: float = q[0]
 		k.box(Vector3(0.1 + q[2], 0.06, 0), Vector3(0.05, 0.42 * sc, 0.46 * sc), q[1])
 		k.box(Vector3(0.1 + q[2], -0.15 - 0.17 * sc, 0), Vector3(0.05, 0.36 * sc, 0.04), q[1], Vector3.ZERO, Vector2(1, 11.5 * sc))
-	k.box(Vector3(0.15, 0.03, 0), Vector3(0.03, 0.4, 0.06), steel)
-	k.box(Vector3(0.15, 0.08, 0), Vector3(0.03, 0.06, 0.3), steel)
+	if we.z == 0:
+		k.box(Vector3(0.15, 0.03, 0), Vector3(0.03, 0.4, 0.06), steel)
+		k.box(Vector3(0.15, 0.08, 0), Vector3(0.03, 0.06, 0.3), steel)
+	else:
+		we.motif(k, Vector3(0.155, -0.17, 0), Basis(Vector3.UP, PI / 2.0), 0.42)
 	var sh := k.node(j.of)
 	# 盾尖朝下、盾面轉向前方
 	sh.basis = Basis(Vector3.BACK, deg_to_rad(-50)) * Basis(Vector3.RIGHT, PI / 2.0) * Basis.from_scale(Vector3(1, 1.1, 1))
-	_make_cape(Color("a8262f"), gold, 0.46, 0.86, 1.05, 0.53)
+	_dress_cape(Color("a8262f"), 0.46, 0.86, 1.05, 0.53)
 
 
-func _armored_leg(s: int, steel: Color, dark: Color, gold: Color) -> void:
+func _knight_helm(k: MeshKit, h: Style, hair: Color) -> void:
+	# 開面盔：保留臉，盔體、護頰與冠飾依區域變化
+	k.ball(Vector3(0, 0.27, -0.03), Vector3(0.258, 0.25, 0.25), h.metal, Vector3(-16, 0, 0), 6, 12, 0.56)
+	k.ring(Vector3(0, 0.29, -0.005), 0.245, 0.04, h.trim, Vector3(82, 0, 0), 14)
+	for s in [-1, 1]:
+		k.box(Vector3(0.215 * s, 0.13, 0.06), Vector3(0.045, 0.24, 0.17), h.metal, Vector3(0, 0, 5 * s), Vector2(1, 1.3))
+		k.box(Vector3(0.235 * s, 0.1, 0.13), Vector3(0.03, 0.2, 0.04), h.trim, Vector3(0, 0, 5 * s))
+	k.box(Vector3(0, 0.06, -0.2), Vector3(0.34, 0.2, 0.05), h.metal, Vector3(18, 0, 0))
+	if h.z % 3 == 1:
+		k.box(Vector3(0, 0.2, 0.235), Vector3(0.035, 0.17, 0.03), h.trim, Vector3(-6, 0, 0))
+	if h.z in [0, 1, 4, 6, 7]:
+		for s in [-1, 1]:
+			h.motif(k, Vector3(0.22 * s, 0.33, -0.02), Basis(Vector3.BACK, deg_to_rad(-34 * s)) * Basis.from_scale(Vector3(s, 1, 1)), 0.42 * h.big())
+	else:
+		h.motif(k, Vector3(0, 0.46, 0.05), Basis.IDENTITY, 0.46 * h.big())
+	if h.r >= 3:
+		k.box(Vector3(0, 0.36, 0.23), Vector3(0.08, 0.08, 0.04), h.gem, Vector3(-14, 0, 45))
+	if h.r >= 1:
+		# 盔後長纓
+		for i in 5:
+			k.ball(Vector3(0, 0.42 - i * 0.1, -0.22 - 0.05 * sin(i * 0.8)), Vector3(0.05, 0.09, 0.07), h.cloth, Vector3.ZERO, 4, 6)
+
+
+## 十種劍形，劍尖朝 +Z
+func _sword(w: Style) -> void:
 	var k := MeshKit.new()
-	k.cyl(Vector3(0, -0.2, 0), 0.085, 0.115, 0.4, dark, Vector3.ZERO, 8)
-	k.box(Vector3(0, -0.18, 0.06), Vector3(0.14, 0.24, 0.1), steel)
+	var steel := w.metal.lightened(0.35)
+	var L: float = [1.08, 1.05, 1.0, 1.12, 1.0, 1.24, 1.1, 1.14, 1.12, 1.3][w.z] + 0.03 * w.r
+	k.cyl(Vector3(0, 0, -0.05), 0.026, 0.026, 0.3, w.deep, Vector3(90, 0, 0), 8)
+	k.ball(Vector3(0, 0, -0.22), Vector3(0.048, 0.048, 0.048), w.trim, Vector3.ZERO, 4, 8)
+	k.box(Vector3(0, 0, 0.12), Vector3(0.09, 0.09, 0.09), w.gem, Vector3(45, 0, 0))
+	if w.z in [0, 3, 8]:
+		k.box(Vector3(0, 0, 0.12), Vector3(0.07, 0.36, 0.06), w.trim)
+	else:
+		k.box(Vector3(0, 0, 0.12), Vector3(0.07, 0.2, 0.06), w.trim)
+		for q in [-1, 1]:
+			w.motif(k, Vector3(0, 0.08 * q, 0.13), Basis(Vector3(0, 0, 1), Vector3(0, q, 0.25).normalized(), Vector3(1, 0, 0) * -q), 0.24 * w.big())
+	var m := 0.14 + L * 0.5
+	match w.z:
+		3:
+			k.cyl(Vector3(0, 0, m), 0.085, 0.07, L, w.gem, Vector3(90, 0, 0), 4, Vector2(0.4, 1))
+			k.cyl(Vector3(0, 0, m + L * 0.5 + 0.11), 0.07, 0.0, 0.22, w.gem, Vector3(90, 0, 0), 4, Vector2(0.4, 1))
+		4:
+			k.box(Vector3(0, 0.03, m), Vector3(0.05, 0.24, L), w.dark)
+			k.box(Vector3(0, -0.08, m), Vector3(0.056, 0.04, L * 0.96), w.gem)
+			k.box(Vector3(0, 0.03, m + L * 0.5 + 0.05), Vector3(0.05, 0.24, 0.12), w.dark, Vector3(28, 0, 0))
+		5:
+			k.cyl(Vector3(0, 0, m), 0.045, 0.0, L, steel, Vector3(90, 0, 0), 6)
+			for i in 6:
+				k.cyl(Vector3(0, 0.05 * (1 if i % 2 else -1), 0.3 + i * 0.14), 0.03, 0.0, 0.14, w.cloth, Vector3(50 * (-1 if i % 2 else 1) + (0 if i % 2 else 180), 0, 0), 4)
+		6:
+			for i in 7:
+				var u := i / 6.0
+				k.box(Vector3(0, 0.32 * u * u, 0.2 + u * L * 0.93), Vector3(0.03, 0.15 * (1.0 - u * 0.75), L / 6.0), steel, Vector3(-34 * u, 0, 0))
+				k.box(Vector3(0, 0.32 * u * u - 0.045 * (1.0 - u * 0.7), 0.2 + u * L * 0.93), Vector3(0.036, 0.025, L / 6.0), w.gem, Vector3(-34 * u, 0, 0))
+		8:
+			for q in [-1, 1]:
+				k.box(Vector3(0, 0.055 * q, m), Vector3(0.028, 0.055, L), steel)
+				k.cyl(Vector3(0, 0.055 * q, m + L * 0.5 + 0.08), 0.04, 0.0, 0.17, steel, Vector3(90, 0, 0), 4, Vector2(0.4, 1))
+			k.box(Vector3(0, 0, m), Vector3(0.02, 0.05, L * 0.95), w.gem)
+		9:
+			for i in 8:
+				k.box(Vector3(0, 0.035 * (1 if i % 2 else -1), 0.2 + i * L / 8.0), Vector3(0.04, 0.17, L / 7.0), w.dark, Vector3(18 * (1 if i % 2 else -1), 0, 0))
+				k.box(Vector3(0, 0.035 * (1 if i % 2 else -1), 0.2 + i * L / 8.0), Vector3(0.048, 0.05, L / 7.0), w.gem, Vector3(18 * (1 if i % 2 else -1), 0, 0))
+			k.cyl(Vector3(0, 0, 0.2 + L), 0.1, 0.0, 0.26, w.gem, Vector3(90, 0, 0), 4, Vector2(0.3, 0.8))
+		_:
+			var wd: float = [0.13, 0.12, 0.19, 0, 0, 0, 0, 0.14][w.z]
+			k.box(Vector3(0, 0, m), Vector3(0.028, wd, L), steel)
+			k.box(Vector3(0, 0, m - 0.05), Vector3(0.036, wd * 0.27, L * 0.86), w.gem)
+			k.cyl(Vector3(0, 0, m + L * 0.5 + 0.09), wd * 0.71, 0.0, 0.2, steel, Vector3(90, 0, 0), 4, Vector2(0.18, 0.72))
+			if w.z == 1:
+				for i in 5:
+					k.cyl(Vector3(0, 0.08, 0.35 + i * 0.17), 0.045, 0.0, 0.13, steel, Vector3(30, 0, 0), 4)
+	k.node(j.wp)
+	_tip(L + 0.25)
+
+
+func _armored_leg(s: int, b: Style) -> void:
+	var k := MeshKit.new()
+	k.cyl(Vector3(0, -0.2, 0), 0.085, 0.115, 0.4, b.dark, Vector3.ZERO, 8)
+	k.box(Vector3(0, -0.18, 0.06), Vector3(0.14, 0.24, 0.1), b.metal)
 	k.node(j["lR" if s < 0 else "lL"])
 	k = MeshKit.new()
-	k.cyl(Vector3(0, -0.18, 0), 0.075, 0.1, 0.36, steel, Vector3.ZERO, 8)
-	k.ball(Vector3(0, 0.0, 0.05), Vector3(0.09, 0.09, 0.08), gold, Vector3.ZERO, 4, 8)
-	k.box(Vector3(0, -0.38, 0.045), Vector3(0.15, 0.12, 0.29), steel, Vector3.ZERO, Vector2(0.85, 0.7))
+	k.cyl(Vector3(0, -0.18, 0), 0.075, 0.1, 0.36, b.metal, Vector3.ZERO, 8)
+	k.ball(Vector3(0, 0.0, 0.05), Vector3(0.09, 0.09, 0.08), b.trim, Vector3.ZERO, 4, 8)
+	k.box(Vector3(0, -0.38, 0.045), Vector3(0.15, 0.12, 0.29), b.metal, Vector3.ZERO, Vector2(0.85, 0.7))
+	_boot_mark(k, s, b)
 	k.node(j["kR" if s < 0 else "kL"])
 
 
-func _cloth_leg(s: int, cloth: Color, boot: Color, trim: Color) -> void:
+func _cloth_leg(s: int, cloth: Color, b: Style) -> void:
 	var k := MeshKit.new()
 	k.cyl(Vector3(0, -0.2, 0), 0.075, 0.105, 0.42, cloth, Vector3.ZERO, 8)
 	k.node(j["lR" if s < 0 else "lL"])
+	var boot := Color("5a3c29") if b.z == 0 else b.dark.lerp(b.cloth, 0.35)
 	k = MeshKit.new()
 	k.cyl(Vector3(0, -0.17, 0), 0.068, 0.088, 0.36, boot, Vector3.ZERO, 8)
-	k.cyl(Vector3(0, -0.01, 0), 0.1, 0.105, 0.06, trim, Vector3.ZERO, 8)
+	k.cyl(Vector3(0, -0.01, 0), 0.1, 0.105, 0.06, b.trim, Vector3.ZERO, 8)
 	k.box(Vector3(0, -0.385, 0.045), Vector3(0.125, 0.1, 0.27), boot, Vector3.ZERO, Vector2(0.85, 0.7))
+	_boot_mark(k, s, b)
 	k.node(j["kR" if s < 0 else "kL"])
+
+
+func _boot_mark(k: MeshKit, s: int, b: Style) -> void:
+	if not b.on:
+		return
+	b.motif(k, Vector3(0.08 * s, -0.24, -0.02), Basis(Vector3.BACK, deg_to_rad(-30 * s)) * Basis.from_scale(Vector3(s, 1, 1)), 0.2 * b.big())
+	if b.r >= 3:
+		k.box(Vector3(0, -0.36, 0.17), Vector3(0.07, 0.07, 0.05), b.gem, Vector3(0, 0, 45))
+
+
+## 披風由護符決定
+func _dress_cape(col: Color, w0: float, w1: float, h: float, y: float) -> void:
+	var a := Style.of(id, look, "amulet")
+	if a.on and a.z > 0:
+		col = a.cloth
+	_make_cape(col, Color(a.trim, 1.0), w0, w1 * (0.86 + 0.07 * a.r), h * (0.84 + 0.06 * a.r), y)
+
+
+## 護符背飾、戒指光環
+func _extras() -> void:
+	var a := Style.of(id, look, "amulet")
+	if a.on:
+		var k := MeshKit.new()
+		a.motif(k, Vector3(0, 0.42, 0.24), Basis(Vector3.RIGHT, 0.1), 0.17)
+		if a.r >= 3:
+			for s in [-1, 1]:
+				a.motif(k, Vector3(0.14 * s, 0.38, -0.27), Basis(Vector3.BACK, deg_to_rad(-52 * s)) * Basis.from_scale(Vector3(s, 1, 1)), 0.62 if a.r == 3 else 0.88)
+		k.node(j.tor)
+	var g := Style.of(id, look, "ring")
+	if g.on:
+		var k := MeshKit.new()
+		k.ring(Vector3(0, -0.2, 0), 0.115, 0.03, g.trim, Vector3(90, 0, 0), 12)
+		for i in 3:
+			var t := TAU * i / 3
+			k.box(Vector3(sin(t) * 0.125, -0.2, cos(t) * 0.125), Vector3(0.05, 0.05, 0.05), g.gem, Vector3(45, 0, 45))
+		if g.r >= 3:
+			k.ring(Vector3(0, -0.3, 0), 0.2, 0.016, g.gem, Vector3(90, 0, 0), 16)
+		k.node(j.eL, false)
 
 
 func _tip(z: float) -> void:
@@ -206,10 +330,11 @@ func _tip(z: float) -> void:
 
 # ---------- 男法師 賽勒斯 ----------
 func _mage() -> void:
-	var robe := Color("3b3478")
-	var deep := Color("241f4d")
-	var gold := Color("e8c069")
-	var star := Color(0.55, 0.65, 1.0, 0.1)
+	var ar := Style.of(id, look, "armor")
+	var robe := ar.cloth
+	var deep := ar.deep
+	var gold := ar.trim
+	var star := ar.gem
 	var skin := Color("dba888")
 	var hair := Color("d9dcea")
 	var k := MeshKit.new()
@@ -235,19 +360,15 @@ func _mage() -> void:
 		k.cyl(Vector3(0.19 * s, 0.13, 0.07), 0.0, 0.06, 0.3, hair, Vector3(6, 0, 6 * s), 5)
 		k.cyl(Vector3(0.1 * s, 0.33, 0.17), 0.0, 0.07, 0.16, hair, Vector3(-20, 0, 25 * s), 5)
 	k.cyl(Vector3(0, 0.02, -0.17), 0.05, 0.14, 0.42, hair, Vector3(8, 0, 0), 7)
-	# 尖帽
-	k.cyl(Vector3(0, 0.37, -0.02), 0.44, 0.42, 0.035, robe, Vector3(-8, 0, 0), 14)
-	k.cyl(Vector3(0, 0.42, -0.03), 0.235, 0.215, 0.09, gold, Vector3(-8, 0, 0), 12)
-	k.cyl(Vector3(0, 0.57, -0.06), 0.225, 0.12, 0.26, robe, Vector3(-12, 0, 0), 12)
-	k.cyl(Vector3(0.0, 0.76, -0.13), 0.12, 0.05, 0.2, robe, Vector3(-32, 0, 0), 10)
-	k.cyl(Vector3(0.0, 0.85, -0.24), 0.05, 0.0, 0.17, robe, Vector3(-75, 0, 0), 8)
-	k.ball(Vector3(0, 0.85, -0.34), Vector3(0.045, 0.045, 0.045), star, Vector3.ZERO, 4, 6)
-	k.box(Vector3(0, 0.44, 0.195), Vector3(0.09, 0.09, 0.04), star, Vector3(0, 0, 45))
+	var he := Style.of(id, look, "helm")
+	if he.on or look.is_empty():
+		_mage_hat(k, he)
 	k.node(j.hd)
 	for s in [-1, 1]:
 		k = MeshKit.new()
 		k.cyl(Vector3(0, -0.13, 0), 0.085, 0.1, 0.3, robe, Vector3.ZERO, 8)
 		k.ball(Vector3(0.02 * s, 0.02, 0), Vector3(0.15, 0.12, 0.15), deep, Vector3.ZERO, 4, 9)
+		ar.motif(k, Vector3(0.09 * s, 0.09, 0), Basis(Vector3.BACK, deg_to_rad(-30 * s)) * Basis.from_scale(Vector3(s, 1, 1)), 0.28 * ar.big())
 		k.node(j["aR" if s < 0 else "aL"])
 		k = MeshKit.new()
 		k.cyl(Vector3(0, -0.12, 0), 0.155, 0.085, 0.28, robe, Vector3.ZERO, 9)
@@ -255,28 +376,63 @@ func _mage() -> void:
 		k.cyl(Vector3(0, -0.265, 0), 0.135, 0.13, 0.02, deep, Vector3.ZERO, 9)
 		k.ball(Vector3(0, -0.31, 0.01), Vector3(0.062, 0.07, 0.062), skin, Vector3.ZERO, 4, 8)
 		k.node(j["eR" if s < 0 else "eL"])
-		_cloth_leg(s, deep, Color("4d3426"), gold)
-	# 法杖
+		_cloth_leg(s, deep, Style.of(id, look, "boots"))
+	# 法杖：杖頭是放大的區域紋飾
+	var we := Style.of(id, look, "weapon")
 	k = MeshKit.new()
-	k.cyl(Vector3(0, 0, 0.1), 0.026, 0.032, 1.6, Color("6a4630"), Vector3(90, 0, 0), 7)
-	k.cyl(Vector3(0, 0, 0.88), 0.05, 0.07, 0.1, gold, Vector3(90, 0, 0), 8)
-	k.ring(Vector3(0, 0, 1.08), 0.17, 0.04, gold, Vector3(0, 90, 0), 11, 300.0)
-	k.cyl(Vector3(0, 0, 1.02), 0.0, 0.085, 0.13, Color(0.5, 0.65, 1.0, 0.0), Vector3(90, 0, 0), 6)
-	k.cyl(Vector3(0, 0, 1.16), 0.085, 0.0, 0.17, Color(0.5, 0.65, 1.0, 0.0), Vector3(90, 0, 0), 6)
+	k.cyl(Vector3(0, 0, 0.1), 0.026, 0.032, 1.6, we.dark if we.z > 0 else Color("6a4630"), Vector3(90, 0, 0), 7)
+	k.cyl(Vector3(0, 0, 0.88), 0.05, 0.07, 0.1, we.trim, Vector3(90, 0, 0), 8)
+	if we.z == 0:
+		k.ring(Vector3(0, 0, 1.08), 0.17, 0.04, we.trim, Vector3(0, 90, 0), 11, 300.0)
+	else:
+		we.motif(k, Vector3(0, 0, 0.92), Basis(Vector3.RIGHT, PI / 2.0), 0.5 * we.big())
+	k.cyl(Vector3(0, 0, 1.02), 0.0, 0.075, 0.12, we.gem, Vector3(90, 0, 0), 6)
+	k.cyl(Vector3(0, 0, 1.15), 0.075, 0.0, 0.15, we.gem, Vector3(90, 0, 0), 6)
+	if we.r >= 3:
+		k.ring(Vector3(0, 0, 1.08), 0.28, 0.02, we.gem, Vector3.ZERO, 16)
 	k.node(j.wp)
 	_tip(1.1)
-	_make_cape(Color("2b2660"), gold, 0.44, 0.92, 1.08, 0.5)
+	_dress_cape(Color("2b2660"), 0.44, 0.92, 1.08, 0.5)
+
+
+func _mage_hat(k: MeshKit, h: Style) -> void:
+	match h.z % 4:
+		0, 1:
+			var wide := 0.44 if h.z % 4 == 0 else 0.54
+			k.cyl(Vector3(0, 0.37, -0.02), wide, wide - 0.02, 0.035, h.cloth, Vector3(-8, 0, 0), 14)
+			k.cyl(Vector3(0, 0.42, -0.03), 0.235, 0.215, 0.09, h.trim, Vector3(-8, 0, 0), 12)
+			k.cyl(Vector3(0, 0.57, -0.06), 0.225, 0.12, 0.26, h.cloth, Vector3(-12, 0, 0), 12)
+			k.cyl(Vector3(0.0, 0.76, -0.13), 0.12, 0.05, 0.2, h.cloth, Vector3(-32, 0, 0), 10)
+			k.cyl(Vector3(0.0, 0.85, -0.24), 0.05, 0.0, 0.17, h.cloth, Vector3(-75, 0, 0), 8)
+			k.ball(Vector3(0, 0.85, -0.34), Vector3(0.045, 0.045, 0.045), h.gem, Vector3.ZERO, 4, 6)
+			for s in [-1, 1]:
+				h.motif(k, Vector3(0.2 * s, 0.42, 0.04), Basis(Vector3.BACK, deg_to_rad(-26 * s)) * Basis.from_scale(Vector3(s, 1, 1)), 0.3 * h.big())
+		2:
+			# 兜帽
+			k.ball(Vector3(0, 0.25, -0.05), Vector3(0.285, 0.29, 0.28), h.cloth, Vector3(-24, 0, 0), 7, 12, 0.62)
+			k.cyl(Vector3(0, 0.42, -0.24), 0.16, 0.0, 0.34, h.cloth, Vector3(-68, 0, 0), 9)
+			k.ring(Vector3(0, 0.24, 0.05), 0.265, 0.04, h.trim, Vector3(-14, 0, -20), 14, 220.0)
+			k.cyl(Vector3(0, 0.0, -0.04), 0.3, 0.25, 0.16, h.deep, Vector3.ZERO, 12)
+			h.motif(k, Vector3(0, 0.44, 0.14), Basis(Vector3.RIGHT, -0.2), 0.4 * h.big())
+		3:
+			# 高冠
+			k.cyl(Vector3(0, 0.36, -0.02), 0.235, 0.24, 0.08, h.trim, Vector3(-6, 0, 0), 14)
+			k.cyl(Vector3(0, 0.52, -0.04), 0.225, 0.29, 0.28, h.cloth, Vector3(-6, 0, 0), 8)
+			k.cyl(Vector3(0, 0.67, -0.06), 0.3, 0.3, 0.04, h.trim, Vector3(-6, 0, 0), 8)
+			h.motif(k, Vector3(0, 0.42, 0.22), Basis(Vector3.RIGHT, 0.05), 0.46 * h.big())
+	k.box(Vector3(0, 0.41, 0.21), Vector3(0.08, 0.08, 0.04), h.gem, Vector3(0, 0, 45))
 
 
 # ---------- 男妖精 伊爾文 ----------
 func _elf() -> void:
-	var leaf := Color("3f8a55")
-	var deep := Color("21503c")
-	var ivory := Color("efe9d6")
-	var gold := Color("d9b65e")
+	var ar := Style.of(id, look, "armor")
+	var leaf := ar.cloth
+	var deep := ar.deep
+	var ivory := Color("efe9d6") if ar.z in [0, 3, 5, 7] else ar.metal
+	var gold := ar.trim
 	var skin := Color("f2cfb2")
 	var hair := Color("f0d98c")
-	var gem := Color(0.45, 1.0, 0.65, 0.1)
+	var gem := ar.gem
 	var k := MeshKit.new()
 	k.cyl(Vector3(0, -0.02, 0), 0.23, 0.17, 0.22, deep, Vector3.ZERO, 10, Vector2(1, 0.75))
 	k.cyl(Vector3(0, 0.08, 0), 0.185, 0.185, 0.06, Color("7a5030"), Vector3.ZERO, 10, Vector2(1, 0.8))
@@ -303,23 +459,32 @@ func _elf() -> void:
 		k.cyl(Vector3(0.33 * s, 0.235, -0.05), 0.055, 0.0, 0.32, skin, Vector3(-22, 0, -68 * s), 5, Vector2(1, 0.5))
 		k.cyl(Vector3(0.18 * s, 0.1, 0.1), 0.0, 0.055, 0.36, hair, Vector3(4, 0, 4 * s), 5)
 		k.cyl(Vector3(0.09 * s, 0.36, 0.17), 0.0, 0.08, 0.17, hair, Vector3(-18, 0, 38 * s), 5)
-	k.ring(Vector3(0, 0.3, -0.005), 0.222, 0.022, gold, Vector3(80, 0, 0), 14)
-	k.box(Vector3(0, 0.335, 0.215), Vector3(0.05, 0.05, 0.03), gem, Vector3(0, 0, 45))
-	for s in [-1, 1]:
-		k.box(Vector3(0.225 * s, 0.36, -0.03), Vector3(0.02, 0.14, 0.07), leaf, Vector3(-35, 0, -14 * s), Vector2(1, 0.2))
+	var he := Style.of(id, look, "helm")
+	if he.on or look.is_empty():
+		if he.z % 3 == 2:
+			# 遊俠兜帽
+			k.ball(Vector3(0, 0.26, -0.05), Vector3(0.262, 0.26, 0.255), he.cloth, Vector3(-22, 0, 0), 6, 12, 0.56)
+			k.cyl(Vector3(0, 0.4, -0.22), 0.13, 0.0, 0.26, he.cloth, Vector3(-66, 0, 0), 8)
+		k.ring(Vector3(0, 0.3, -0.005), 0.232 if he.z % 3 != 2 else 0.25, 0.026 + 0.004 * he.r, he.trim, Vector3(80, 0, 0), 14)
+		k.box(Vector3(0, 0.335, 0.225), Vector3(0.055, 0.055, 0.03), he.gem, Vector3(0, 0, 45))
+		for s in [-1, 1]:
+			he.motif(k, Vector3(0.2 * s, 0.33, 0.02), Basis(Vector3.BACK, deg_to_rad(-30 * s)) * Basis.from_scale(Vector3(s, 1, 1)), 0.36 * he.big())
+		if he.r >= 3:
+			he.motif(k, Vector3(0, 0.38, 0.19), Basis(Vector3.RIGHT, -0.15), 0.26 * he.big())
 	k.node(j.hd)
 	for s in [-1, 1]:
 		k = MeshKit.new()
 		k.cyl(Vector3(0, -0.14, 0), 0.062, 0.075, 0.28, ivory, Vector3.ZERO, 8)
 		k.cyl(Vector3(0.03 * s, 0.03, 0), 0.15, 0.03, 0.16, leaf, Vector3(0, 0, -20 * s), 7)
 		k.cyl(Vector3(0.05 * s, -0.04, 0), 0.13, 0.05, 0.13, deep, Vector3(0, 0, -20 * s), 7)
+		ar.motif(k, Vector3(0.09 * s, 0.07, 0), Basis(Vector3.BACK, deg_to_rad(-36 * s)) * Basis.from_scale(Vector3(s, 1, 1)), 0.28 * ar.big())
 		k.node(j["aR" if s < 0 else "aL"])
 		k = MeshKit.new()
 		k.cyl(Vector3(0, -0.13, 0), 0.062, 0.08, 0.24, Color("7a5030"), Vector3.ZERO, 8)
 		k.cyl(Vector3(0, -0.06, 0), 0.084, 0.086, 0.04, gold, Vector3.ZERO, 8)
 		k.ball(Vector3(0, -0.29, 0.01), Vector3(0.058, 0.07, 0.058), skin, Vector3.ZERO, 4, 8)
 		k.node(j["eR" if s < 0 else "eL"])
-		_cloth_leg(s, Color("d9ceb0"), Color("6b4329"), leaf)
+		_cloth_leg(s, Color("d9ceb0") if ar.z == 0 else ar.dark.lightened(0.15), Style.of(id, look, "boots"))
 	# 右手：風刃短劍（近身踢擊與箭矢共用的發光箭）
 	k = MeshKit.new()
 	k.cyl(Vector3(0, 0, 0.25), 0.014, 0.014, 0.8, Color("8a623c"), Vector3(90, 0, 0), 5)
@@ -327,6 +492,9 @@ func _elf() -> void:
 	k.box(Vector3(0, 0, -0.12), Vector3(0.012, 0.09, 0.14), ivory)
 	k.node(j.wp)
 	_tip(0.7)
+	var we := Style.of(id, look, "weapon")
+	gold = we.trim
+	leaf = we.cloth if we.z == 0 else we.metal
 	# 左手：葉形長弓（弓身在 YZ 平面，弓背朝手臂前方 -Y）
 	k = MeshKit.new()
 	var pts := []
@@ -340,10 +508,11 @@ func _elf() -> void:
 		var ang := rad_to_deg(atan2(-(b.y - a.y), b.z - a.z))
 		k.box(mid, Vector3(0.045, 0.06 + 0.03 * (1.0 - absf(i - 4.5) / 5.0), a.distance_to(b) * 1.08), gold if i in [4, 5] else leaf.lightened(0.1), Vector3(ang, 0, 0))
 	for s in [-1, 1]:
-		k.cyl(Vector3(0, 0.03, 0.5 * s), 0.05, 0.0, 0.24, leaf, Vector3(50 * s, 0, 0), 4, Vector2(0.3, 1))
+		we.motif(k, Vector3(0, -0.02, 0.42 * s), Basis(Vector3(0, 0, s), Vector3(0, -0.8, 0.6 * s).normalized(), Vector3(1, 0, 0)), 0.34 * we.big())
+		k.ball(Vector3(0, 0.12, 0.84 * s), Vector3(0.05, 0.05, 0.05), we.gem, Vector3.ZERO, 4, 6)
 	k.box(Vector3(0, 0.16, 0), Vector3(0.008, 0.008, 1.6), Color(0.8, 1.0, 0.9, 0.3))
 	k.node(j.of)
-	_make_cape(Color("2c6b49"), gold, 0.4, 0.74, 0.95, 0.48)
+	_dress_cape(Color("2c6b49"), 0.4, 0.74, 0.95, 0.48)
 
 
 # ---------- 動作 ----------
@@ -366,7 +535,9 @@ func animate(dt: float, speed: float) -> void:
 	var snap := 16.0
 	run_amt = move_toward(run_amt, clampf(speed / 6.0, 0.0, 1.0), dt * 7.0)
 	run_phase += dt * (6.0 + speed * 1.15)
-	if anim == "idle":
+	if anim == "idle" and air_pose > 0:
+		target = _sample(Anims.get_anim(id, "rise" if air_pose == 1 else "fall"), 0.5)
+	elif anim == "idle":
 		target = _locomotion()
 	else:
 		var u := at / alen

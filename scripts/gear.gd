@@ -19,7 +19,7 @@ const FUSE_N := 5
 ## 稀有以上附帶的特性，依區域決定：[mods 鍵, 每件數值, 說明]
 const AFFIX := [
 	["hp", 0.05, "生命上限"], ["regen", 0.0025, "每秒回復生命"], ["ult", 0.08, "大招蓄積"],
-	["cdr", 0.04, "技能冷卻縮短"], ["burn", 0.05, "攻擊點燃機率"], ["steal", 0.004, "擊殺回復生命"],
+	["fin", 0.08, "收尾招與奧義傷害"], ["burn", 0.05, "攻擊點燃機率"], ["steal", 0.004, "擊殺回復生命"],
 	["crit", 0.03, "爆擊率"], ["speed", 0.025, "移動速度"], ["area", 0.03, "攻擊範圍"], ["atk", 0.05, "攻擊力"],
 ]
 
@@ -96,7 +96,7 @@ static func score(k: String, plus: int) -> float:
 static func total(p: Dictionary) -> Dictionary:
 	var lv := int(p.lv)
 	var o := {"atk": 20.0 + 2.0 * (lv - 1), "hp": 130.0 + 12.0 * (lv - 1), "crit": 0.05, "speed": 0.0,
-		"ult": 0.0, "cdr": 0.0, "burn": 0.0, "steal": 0.0, "regen": 0.0, "area": 0.0, "atk_p": 0.0, "hp_p": 0.0}
+		"ult": 0.0, "fin": 0.0, "burn": 0.0, "steal": 0.0, "regen": 0.0, "area": 0.0, "atk_p": 0.0, "hp_p": 0.0}
 	for slot in p.eq:
 		var k: String = p.eq[slot]
 		if not p.bag.has(k):
@@ -113,7 +113,16 @@ static func total(p: Dictionary) -> Dictionary:
 			o[kk] += a[1]
 	o.atk *= 1.0 + o.atk_p
 	o.hp *= 1.0 + o.hp_p
-	o.cdr = minf(o.cdr, 0.5)
+	return o
+
+
+## 紙娃娃外觀：部位 -> [區域, 稀有度, 強化]
+static func look(p: Dictionary) -> Dictionary:
+	var o := {"base": [0, 0, 0]}
+	for s in p.eq:
+		if p.bag.has(p.eq[s]):
+			var d := parse(p.eq[s])
+			o[s] = [d.z, d.r, 0]
 	return o
 
 

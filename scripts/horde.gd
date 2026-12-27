@@ -6,6 +6,7 @@ const CELL := 1.8
 const GRID := 80
 const HALF := GRID / 2
 const CAP := 340
+const CHAMP := Color(1.5, 0.62, 0.55)
 
 var battle: Battle
 var foes: Array[Foe] = []
@@ -57,7 +58,7 @@ func setup(b: Battle, types: Array) -> void:
 	add_child(bi)
 
 
-func spawn(type: int, pos: Vector3) -> Foe:
+func spawn(type: int, pos: Vector3, champ := false) -> Foe:
 	if foes.size() >= CAP:
 		return null
 	var f := Foe.new()
@@ -69,14 +70,22 @@ func spawn(type: int, pos: Vector3) -> Foe:
 	f.max_hp = f.d.hp * battle.foe_hp_mul * (1.0 if f.elite else randf_range(0.8, 1.2))
 	f.hp = f.max_hp
 	f.atk = f.d.atk * battle.foe_atk_mul
+	if champ and not f.elite:
+		# 強化種：大一號、扛得住打、不會被輕易擊飛
+		f.champ = true
+		f.elite = true
+		f.max_hp *= 4.0
+		f.hp = f.max_hp
+		f.atk *= 1.4
 	f.phase = randf() * TAU
-	f.size = 1.0 if f.elite else randf_range(0.92, 1.12)
+	f.size = 1.45 if f.champ else 1.0 if f.elite else randf_range(0.92, 1.12)
 	f.side = 1.0 if randf() < 0.5 else -1.0
 	f.ring = randf_range(2.6, 5.5)
 	f.cd = randf_range(0.4, 2.2)
 	f.poise = 100.0
 	var to := battle.hero.position - f.pos
 	f.yaw = atan2(to.x, to.z)
+	f.id = frame + foes.size()
 	foes.append(f)
 	return f
 
@@ -112,7 +121,7 @@ func step(dt: float) -> void:
 	for f in foes:
 		if (f.state == Foe.WINDUP or f.state == Foe.SWING) and not f.elite:
 			attackers += 1
-	var max_att := 4 + battle.floor_n / 12
+	var max_att := 6 + battle.floor_n / 14
 	var i := 0
 	while i < foes.size():
 		var f := foes[i]
@@ -294,10 +303,21 @@ func _step_foe(f: Foe, i: int, dt: float, hp: Vector3, hero_ok: bool, max_att: i
 
 func _bound(f: Foe) -> void:
 	var flat := Vector2(f.pos.x, f.pos.z)
-	if flat.length() > battle.world.radius - f.d.rad:
-		flat = flat.normalized() * (battle.world.radius - f.d.rad)
-		f.pos.x = flat.x
-		f.pos.z = flat.y
+	if flat.length() > battle.world._inner - f.d.rad:
+		f.pos = battle.world.limit(f.pos, f.d.rad)
+	if f.boss or f.type == FoeData.SEAL or (frame + f.id) % 2 == 0:
+		return
+	# 繞過障礙物：推出去的同時往側邊滑
+	for s in battle.world.solids:
+		var dx: float = f.pos.x - s[0].x
+		var dz: float = f.pos.z - s[0].z
+		var rr: float = s[1] + f.d.rad * 0.7
+		var q := dx * dx + dz * dz
+		if q < rr * rr and q > 0.0001:
+			var l := sqrt(q)
+			var k := rr / l
+			f.pos.x = s[0].x + dx * k + dz / l * 0.07 * f.side
+			f.pos.z = s[0].z + dz * k - dx / l * 0.07 * f.side
 
 
 func _begin(f: Foe) -> void:
@@ -323,7 +343,7 @@ func _strike(f: Foe, dir: Vector3, dist: float) -> void:
 		return
 	var fwd := Vector3(sin(f.yaw), 0, cos(f.yaw))
 	f.vel = fwd * (9.0 if f.type == FoeData.HOUND else 4.0)
-	if dist < f.d.rng + 0.7 and fwd.dot(dir) > 0.35:
+	if dist < f.d.rng + 0.7 and fwd.dot(dir) > 0.35 and battle.hero.position.y < 1.4:
 		battle.hero.take_hit(f.atk, dir)
 
 
@@ -336,6 +356,7 @@ func hurt(f: Foe, dmg: float, dir: Vector3, kb: float, o := {}) -> bool:
 	var crit := false
 	var dot: bool = o.get("dot", false)
 	if not dot:
+		f.hits += 1
 		crit = randf() < battle.mods.crit
 		dmg *= randf_range(0.9, 1.1) * (2.0 if crit else 1.0)
 		if f.frozen > 0.0:
@@ -406,8 +427,9 @@ func hit_arc(at: Vector3, yaw: float, r: float, half: float, dmg: float, kb: flo
 	var hits := 0
 	var fwd := Vector3(sin(yaw), 0, cos(yaw))
 	var cosh_ := cos(half)
+	battle.world.gim.struck(at, r)
 	for f in foes:
-		if f.state == Foe.DEAD or f.hp <= 0.0 or f.pos.y > 5.0:
+		if f.state == Foe.DEAD or f.hp <= 0.0 or f.pos.y > maxf(5.0, at.y + 3.5):
 			continue
 		var dx := f.pos.x - at.x
 		var dz := f.pos.z - at.z
@@ -430,6 +452,7 @@ func hit_arc(at: Vector3, yaw: float, r: float, half: float, dmg: float, kb: flo
 func hit_line(at: Vector3, yaw: float, length: float, width: float, dmg: float, kb: float, o := {}) -> int:
 	var hits := 0
 	var fwd := Vector3(sin(yaw), 0, cos(yaw))
+	battle.world.gim.struck(at + fwd * length * 0.5, length * 0.5)
 	for f in foes:
 		if f.state == Foe.DEAD or f.hp <= 0.0:
 			continue
@@ -497,12 +520,15 @@ func _draw_all() -> void:
 				p += Vector3.UP * f.d.h * 0.45 - b.y * f.d.h * 0.45
 			else:
 				p.y += 0.22 * minf(1.0, absf(f.pitch))
+		mm.set_instance_color(idx, CHAMP if f.champ else Color.WHITE)
 		mm.set_instance_transform(idx, Transform3D(b.scaled(Vector3(s, s, s)), p))
 		var z := f.flash
 		if z < 0.02:
 			z = -2.0 if f.frozen > 0.0 else -minf(f.glow, 1.0)
 		mm.set_instance_custom_data(idx, Color(f.phase, f.swing, z, f.burn_out if f.state == Foe.DEAD else 0.0))
 		count[f.type] = idx + 1
+		if f.champ and randf() < 0.05:
+			battle.fx.mote(f.pos + Vector3(randf_range(-0.4, 0.4), f.d.h * 1.2, randf_range(-0.4, 0.4)), Vector3(0, 1.5, 0), Color(1, 0.3, 0.1), 0.6, 0.35)
 		var bs: float = f.d.rad * 1.35 * s / (1.0 + f.pos.y * 0.25)
 		blobs.set_instance_transform(bi, Transform3D(Basis().scaled(Vector3(bs, 1, bs)), Vector3(f.pos.x, 0.03, f.pos.z)))
 		bi += 1

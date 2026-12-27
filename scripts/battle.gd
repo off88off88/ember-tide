@@ -50,6 +50,9 @@ var zoom_t := 0.0
 var zoom_at: Vector3
 var brazier_t := 0.0
 var near_station := {}
+var tap_dir := ""
+var tap_ms := 0
+var last_key := ""
 
 var _shot_mesh := {}
 var _drop_mesh: ArrayMesh
@@ -57,7 +60,7 @@ var _spike_mesh: ArrayMesh
 
 const BLESSINGS := {
 	"atk": ["熾刃", "攻擊力 +20%", 0.2], "area": ["廣域", "攻擊範圍 +15%", 0.15],
-	"crit": ["銳眼", "爆擊率 +12%", 0.12], "cdr": ["疾咒", "技能冷卻 -15%", 0.15],
+	"crit": ["銳眼", "爆擊率 +12%", 0.12], "fin": ["疾咒", "收尾招與奧義傷害 +25%", 0.25],
 	"ult": ["戰意", "大招蓄積 +35%", 0.35], "steal": ["噬火", "擊殺回復 0.6% 生命", 0.006],
 	"speed": ["輕風", "移動速度 +10%", 0.1], "burn": ["餘燼", "攻擊有 15% 機率點燃", 0.15],
 	"hp": ["石心", "生命上限 +20%", 0.2], "regen": ["甘泉", "每秒回復 0.6% 生命", 0.006],
@@ -91,13 +94,12 @@ func _ready() -> void:
 
 
 func calc_mods_base() -> void:
-	mods = {"crit": 0.05, "speed": 0.0, "ult": 0.0, "cdr": 0.0, "burn": 0.0, "steal": 0.0, "regen": 0.0, "area": 0.0}
+	mods = {"crit": 0.05, "speed": 0.0, "ult": 0.0, "fin": 0.0, "burn": 0.0, "steal": 0.0, "regen": 0.0, "area": 0.0}
 
 
 func calc_mods() -> void:
 	for k in mods:
 		mods[k] = hero.stat.get(k, 0.0) + bless.get(k, 0.0)
-	mods.cdr = minf(mods.cdr, 0.6)
 	var p := G.prof()
 	weapon_plus = int(p.bag[p.eq.weapon].plus) if p.eq.has("weapon") else 0
 
@@ -112,6 +114,10 @@ func _build_meshes() -> void:
 	k.ring(Vector3.ZERO, 1.0, 0.09, Color(0.7, 0.6, 1.0, 0.0), Vector3(70, 0, 0), 14)
 	k.ring(Vector3.ZERO, 1.0, 0.09, Color(0.7, 0.6, 1.0, 0.0), Vector3(20, 60, 0), 14)
 	_shot_mesh["orb"] = k.mesh()
+	k = MeshKit.new()
+	k.cyl(Vector3(0, 0, 0.3), 0.17, 0.0, 0.8, Color(0.55, 0.88, 1.0, 0.25), Vector3(90, 0, 0), 5)
+	k.cyl(Vector3(0, 0, -0.3), 0.0, 0.17, 0.4, Color(0.75, 0.95, 1.0, 0.1), Vector3(90, 0, 0), 5)
+	_shot_mesh["ice"] = k.mesh()
 	k = MeshKit.new()
 	k.cyl(Vector3.ZERO, 0.03, 0.03, 0.9, Color(0.6, 1.0, 0.75, 0.1), Vector3(90, 0, 0), 5)
 	k.cyl(Vector3(0, 0, 0.55), 0.09, 0.0, 0.26, Color(0.7, 1.0, 0.8, 0.0), Vector3(90, 0, 0), 4)
@@ -177,7 +183,11 @@ func enter_floor(n: int) -> void:
 	foe_atk_mul = Zones.atk_mul(n)
 	world.build(n)
 	quest = Zones.quest(n)
-	hero.position = Vector3(0, 0, world.radius - (4.0 if not peace else 3.5))
+	hero.position = world.entry()
+	hero.air = false
+	hero.vy = 0.0
+	hero.dive = {}
+	hero.seq = ""
 	hero.yaw = PI
 	hero.vel = Vector3.ZERO
 	hero.buffer = ""
@@ -208,8 +218,14 @@ func enter_floor(n: int) -> void:
 			hud.banner(boss.d.name, Zones.LIST[z].sub, 3.0, Color("ff8a5a")))
 	else:
 		Snd.music("battle%d" % (z % 2))
-		hud.banner("第 %d 層　%s" % [n, Zones.LIST[z].name], quest.text + _quest_tail(), 2.6)
+		hud.banner("第 %d 層　%s" % [n, Zones.place(n)], quest.text + _quest_tail(), 2.6)
 		_start_quest()
+	if not peace:
+		var tips := PackedStringArray()
+		for q in world.recipe.gims:
+			tips.append(Zones.GIMS[q])
+		hud.note = "機關：" + "　／　".join(tips)
+		hud.note_t = 7.0
 	hud.fade_in()
 
 
@@ -227,7 +243,7 @@ func _start_quest() -> void:
 		"seal":
 			for i in int(quest.n):
 				var a: float = TAU * i / quest.n + PI
-				var at := Vector3(sin(a), 0, cos(a)) * world.radius * 0.55
+				var at := world.clamp_pos(Vector3(sin(a), 0, cos(a)) * world.edge(a) * 0.6, 1.4)
 				horde.spawn(FoeData.SEAL, at)
 				for j in 6:
 					var b := TAU * j / 6
@@ -246,10 +262,11 @@ func spawn_point(lo: float, hi: float) -> Vector3:
 	for i in 8:
 		var a := randf() * TAU
 		var p := hero.position + Vector3(sin(a), 0, cos(a)) * randf_range(lo, hi)
-		if Vector2(p.x, p.z).length() < world.radius - 1.5:
+		p.y = 0.0
+		if world.inside(p, 1.5) and not world.blocked(p, 0.8):
 			return p
 	var q := -hero.position.normalized() * world.radius * 0.6 if hero.position.length() > 1.0 else Vector3(0, 0, -world.radius * 0.6)
-	return q + Vector3(randf_range(-6, 6), 0, randf_range(-6, 6))
+	return world.clamp_pos(q + Vector3(randf_range(-6, 6), 0, randf_range(-6, 6)), 0.8)
 
 
 func _spawn_tick(dt: float) -> void:
@@ -284,7 +301,8 @@ func _spawn_tick(dt: float) -> void:
 		if t == FoeData.BRUTE and i > 0:
 			t = FoeData.IMP
 		var q := at + Vector3(randf_range(-3.2, 3.2), 0, randf_range(-3.2, 3.2))
-		horde.spawn(t, q)
+		var champ: bool = quest.kind != "boss" and floor_n >= 3 and i == 0 and t != FoeData.CULT and randf() < 0.42
+		horde.spawn(t, world.clamp_pos(q, 0.7), champ)
 	fx.ring(at, 3.5, Color(1.0, 0.35, 0.12), 0.5)
 
 
@@ -346,7 +364,7 @@ func _clear_floor() -> void:
 		get_tree().create_timer(1.4).timeout.connect(func():
 			if cleared and not leaving:
 				hud.open_blessing(_roll_bless()))
-	world.open_portal(Vector3(0, 0, -world.radius + 2.6), Color(Zones.info(floor_n).acc as String))
+	world.open_portal(world.exit_pos(), Color(Zones.info(floor_n).acc as String))
 
 
 func _roll_bless() -> Array:
@@ -405,6 +423,8 @@ func _process(dt: float) -> void:
 	_warns_tick(g)
 	_drops_tick(g)
 	_spikes_tick(g)
+	if not peace:
+		world.gim.step(g, self)
 	_spawn_tick(g)
 	_check_quest(g)
 	_station_tick()
@@ -418,6 +438,7 @@ func _process(dt: float) -> void:
 		if peace:
 			fx.mote(Vector3(randf_range(-0.25, 0.25), 0.5, randf_range(-0.25, 0.25)), Vector3(0, 1.9, 0), Color(1, 0.5, 0.15), 0.8, 0.9)
 		fx.mote(hero.position + Vector3(randf_range(-10, 10), 0.2, randf_range(-10, 8)), Vector3(randf_range(-0.3, 0.3), 1.0, 0), acc, 1.6, 0.14)
+	RenderingServer.global_shader_parameter_set("hero_at", hero.position)
 	if world.grass_mat:
 		world.grass_mat.set_shader_parameter("hero", hero.position)
 	_camera(dt)
@@ -433,20 +454,41 @@ func _input_tick() -> void:
 		return
 	hero.stick = Vector2.ZERO if hud.modal() else s
 	if hud.modal():
-		hero.hold_light = false
+		hero.hold_key = ""
+		hero.sprint_hold = false
 		return
-	for a in [["light", "light"], ["heavy", "heavy"], ["dodge", "dodge"], ["skill1", "s1"], ["skill2", "s2"], ["ult", "ult"]]:
-		if Input.is_action_just_pressed(a[0]):
-			act(a[1])
-	hero.hold_light = Input.is_action_pressed("light") or hud.holding("light")
+	# 跑步：按住 Shift、快速點兩下方向，或把觸控搖桿推到底一會兒
+	hero.sprint_hold = Input.is_action_pressed("run") or hud.stick_full > 0.4
+	for a in ["left", "right", "up", "down"]:
+		if Input.is_action_just_pressed(a):
+			var now := Time.get_ticks_msec()
+			if a == tap_dir and now - tap_ms < 280:
+				hero.run_t = 0.25
+			tap_dir = a
+			tap_ms = now
+	for a in ["J", "K", "U", "I", "jump", "dodge", "ult"]:
+		if Input.is_action_just_pressed(a):
+			act(a)
+	var hold := ""
+	for a in Moves.KEYS:
+		if (Input.is_action_pressed(a) or hud.holding(a)) and (hold == "" or a == last_key):
+			hold = a
+	hero.hold_key = hold
 
 
 ## 玩家按下動作鍵（鍵盤、手把與觸控共用）
 func act(a: String) -> void:
-	if peace and a in ["light", "s2"]:
+	if peace and a in ["J", "I"]:
 		interact()
 		return
+	last_key = a
 	hero.press(a)
+
+
+func on_secret(_seq: String) -> void:
+	hero.gauge = minf(100.0, hero.gauge + 6.0)
+	hitstop = 0.1
+	shake(0.35)
 
 
 func stick_to_world(s: Vector2) -> Vector3:
@@ -456,6 +498,7 @@ func stick_to_world(s: Vector2) -> Vector3:
 func _camera(dt: float) -> void:
 	var aspect_k := 1.0
 	var tgt := hero.position + hero.vel * 0.18
+	tgt.y *= 0.5
 	var dist := cam_dist * aspect_k
 	if peace:
 		dist = 13.5
@@ -499,7 +542,7 @@ func on_damage(f: Foe, dmg: float, crit: bool, dot: bool) -> void:
 		combo += 1
 		best_combo = maxi(best_combo, combo)
 		combo_t = 3.0
-		hero.gauge = minf(100.0, hero.gauge + 0.28 * (1.0 + mods.ult) * (3.0 if f.elite else 1.0))
+		hero.gauge = minf(100.0, hero.gauge + 0.17 * (1.0 + mods.ult) * (3.0 if f.elite else 1.0))
 	if f.elite or crit or randf() < 0.3:
 		hud.popup(f.pos + Vector3.UP * (f.d.h + 0.2), str(maxi(1, int(dmg))), Color("ffcf4a") if crit else Color.WHITE, 30 if crit else 21)
 
@@ -554,7 +597,7 @@ func on_kill(f: Foe) -> void:
 		drop_item(f.pos, Gear.roll(z, 0.25, 1))
 	elif not f.boss and f.type != FoeData.SEAL:
 		var x := randf()
-		if x < (0.18 if f.elite else 0.022):
+		if x < (0.4 if f.champ else (0.18 if f.elite else 0.03)):
 			drop_item(f.pos, Gear.roll(z))
 		elif x > 0.985:
 			_add_drop(f.pos, "", Color(0.35, 1.0, 0.45))
@@ -598,7 +641,7 @@ func _drops_tick(dt: float) -> void:
 			if n.position.y < 0.45:
 				n.position.y = 0.45
 				d.v = Vector3.ZERO
-			n.position = Vector3(n.position.x, n.position.y, n.position.z).limit_length(world.radius)
+			n.position = world.limit(n.position, 0.5)
 			if d.k != "" and Gear.parse(d.k).r >= 2 and randf() < 0.25:
 				fx.mote(n.position, Vector3(0, 3.0, 0), d.col, 0.7, 0.35)
 		i += 1
@@ -621,6 +664,11 @@ func shoot(kind: String, n: int, spread: float, spd: float, dmg: float, o: Dicti
 	for i in n:
 		var a := hero.yaw + deg_to_rad((i - (n - 1) / 2.0) * spread + o.get("off", 0.0))
 		_add_shot(kind, hero.position + Vector3.UP * 1.0 + Vector3(sin(a), 0, cos(a)) * 0.7, a, spd, dmg, o, false)
+		if hero.position.y > 0.8 and not shots.is_empty():
+			# 從空中射出時往下傾，約 7 步外落地
+			var s := shots[-1]
+			s.v.y = -hero.position.y * spd / 7.0
+			(s.n as Node3D).rotation.x = atan2(-s.v.y, spd)
 
 
 func foe_shot(at: Vector3, dir: Vector3, spd: float, dmg: float, life := 2.6) -> void:
@@ -640,7 +688,7 @@ func _add_shot(kind: String, at: Vector3, a: float, spd: float, dmg: float, o: D
 	if kind in ["wave", "bolt"]:
 		n.scale = Vector3.ONE * clampf(o.rad, 0.8, 1.8)
 	shots.append({"n": n, "kind": kind, "v": Vector3(sin(a), 0, cos(a)) * spd, "yaw": a, "dmg": dmg, "life": o.life, "rad": o.rad,
-		"pierce": o.get("pierce", 1), "kb": o.get("kb", 4.0), "up": o.get("up", 0.0), "boom": o.get("boom", 0.0), "foe": foe, "seen": {}})
+		"pierce": o.get("pierce", 1), "kb": o.get("kb", 4.0), "up": o.get("up", 0.0), "boom": o.get("boom", 0.0), "freeze": o.get("freeze", 0.0), "foe": foe, "seen": {}})
 
 
 func _shots_tick(dt: float) -> void:
@@ -650,14 +698,22 @@ func _shots_tick(dt: float) -> void:
 		var n: MeshInstance3D = s.n
 		s.life -= dt
 		n.position += s.v * dt
-		var done: bool = s.life <= 0.0 or Vector2(n.position.x, n.position.z).length() > world.radius + 1.0
+		var done: bool = s.life <= 0.0 or not world.inside(n.position, -1.0)
+		if not s.foe and s.v.y < 0.0 and n.position.y <= 0.7:
+			n.position.y = 0.7
+			s.v.y = 0.0
+			n.rotation.x = 0.0
+			done = s.boom > 0.0
 		if s.foe:
 			var d := hero.position - n.position
 			d.y = 0.0
-			if d.length() < s.rad + 0.35:
+			if world.blocked(n.position):
+				done = true
+			elif d.length() < s.rad + 0.35 and absf(hero.position.y + 1.0 - n.position.y) < 1.3:
 				hero.take_hit(s.dmg, s.v.normalized())
 				done = true
 		else:
+			world.gim.struck(n.position, s.rad * 0.6)
 			if s.kind == "fire" or s.kind == "orb":
 				if randf() < 0.7:
 					fx.mote(n.position, -s.v * 0.1, Moves.FIRE, 0.3, 0.6 if s.kind == "fire" else 1.1)
@@ -667,13 +723,16 @@ func _shots_tick(dt: float) -> void:
 				var dx: float = f.pos.x - n.position.x
 				var dz: float = f.pos.z - n.position.z
 				var rr: float = f.d.rad + s.rad
-				if dx * dx + dz * dz > rr * rr or f.pos.y > 3.5:
+				if dx * dx + dz * dz > rr * rr or f.pos.y > maxf(3.5, n.position.y + 1.5):
 					continue
 				s.seen[f] = true
 				if s.boom > 0.0:
 					done = true
 					break
-				horde.hurt(f, s.dmg, s.v.normalized(), s.kb, {"up": s.up})
+				var ho := {"up": s.up}
+				if s.freeze > 0.0:
+					ho["freeze"] = s.freeze
+				horde.hurt(f, s.dmg, Vector3(s.v.x, 0, s.v.z).normalized(), s.kb, ho)
 				Snd.play("hit" if randf() < 0.5 else "hit2", 0.45)
 				hitstop = maxf(hitstop, 0.012)
 				s.pierce -= 1
@@ -745,8 +804,8 @@ func _spikes_tick(dt: float) -> void:
 
 
 ## 持續範圍：storm 旋風、rain 箭雨
-func area(kind: String, at: Vector3, r: float, life: float, dmg: float) -> void:
-	areas.append({"kind": kind, "at": at, "r": r, "life": life, "dmg": dmg, "t": 0.0})
+func area(kind: String, at: Vector3, r: float, life: float, dmg: float, col := Moves.WIND) -> void:
+	areas.append({"kind": kind, "at": at, "r": r, "life": life, "dmg": dmg, "t": 0.0, "col": col})
 
 
 func _areas_tick(dt: float) -> void:
@@ -758,15 +817,15 @@ func _areas_tick(dt: float) -> void:
 		if a.kind == "rain":
 			for q in mini(6, 1 + int(a.r * 0.5)):
 				var p: Vector3 = a.at + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * a.r * 0.8
-				fx.mote(p + Vector3(-1.4, 7.5, 0), Vector3(6, -34, 0), Moves.WIND, 0.22, 0.5)
+				fx.mote(p + Vector3(-1.4, 7.5, 0), Vector3(6, -34, 0), a.col, 0.22, 0.5)
 		if a.t <= 0.0:
 			a.t = 0.22
 			if a.kind == "storm":
-				fx.pillar(a.at, a.r * 0.55, 4.6, Moves.WIND, 0.42, 7.0)
-				fx.slash(a.at + Vector3.UP * 0.7, randf() * TAU, a.r, 300, Moves.WIND)
+				fx.pillar(a.at, a.r * 0.55, 4.6, a.col, 0.42, 7.0)
+				fx.slash(a.at + Vector3.UP * 0.7, randf() * TAU, a.r, 300, a.col)
 				on_swing(horde.hit_arc(a.at, 0, a.r, PI, a.dmg, 2.5, {"pull": true, "up": 4.0}), false)
 			else:
-				fx.ring(a.at + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * a.r * 0.6, 1.8, Moves.WIND, 0.3)
+				fx.ring(a.at + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * a.r * 0.6, 1.8, a.col, 0.3)
 				on_swing(horde.hit_arc(a.at, 0, a.r, PI, a.dmg, 1.0, {"up": 2.5 if randf() < 0.3 else 0.0}), false)
 		if a.life <= 0.0:
 			areas.remove_at(i)
@@ -808,7 +867,7 @@ func _warns_tick(dt: float) -> void:
 		shake(0.25)
 		var d := hero.position - (w.at as Vector3)
 		d.y = 0.0
-		if d.length() < w.r + 0.2:
+		if d.length() < w.r + 0.2 and hero.position.y < 0.9:
 			hero.take_hit(w.dmg, d.normalized() if d.length() > 0.1 else Vector3.BACK)
 
 

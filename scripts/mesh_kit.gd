@@ -4,6 +4,7 @@ extends RefCounted
 
 static var _toon: ShaderMaterial
 static var _toon_line: ShaderMaterial
+static var _prop: ShaderMaterial
 
 var v := PackedVector3Array()
 var n := PackedVector3Array()
@@ -26,6 +27,14 @@ static func toon(outline := false) -> ShaderMaterial:
 	return _toon_line if outline else _toon
 
 
+## 場景物件用：擋住主角時會透出
+static func prop() -> ShaderMaterial:
+	if _prop == null:
+		_prop = ShaderMaterial.new()
+		_prop.shader = load("res://shaders/prop.gdshader")
+	return _prop
+
+
 func limb(id: int, y := 0.0, z := 0.0) -> MeshKit:
 	_limb = Vector2(id, 0)
 	_pivot = Vector2(y, z)
@@ -39,6 +48,10 @@ func _tri(a: Vector3, b: Vector3, d: Vector3, na: Vector3, nb: Vector3, nd: Vect
 	if cr.dot(na + nb + nd) > 0.0:
 		var t := b; b = d; d = t
 		t = nb; nb = nd; nd = t
+	if xf.basis.determinant() < 0.0:
+		# 鏡射的零件要把面翻回來
+		var q := b; b = d; d = q
+		q = nb; nb = nd; nd = q
 	for p in [[a, na], [b, nb], [d, nd]]:
 		v.append(xf * (p[0] as Vector3))
 		n.append((xf.basis * (p[1] as Vector3)).normalized())

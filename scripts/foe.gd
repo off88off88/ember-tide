@@ -5,6 +5,8 @@ extends RefCounted
 enum { SPAWN, CHASE, WINDUP, SWING, HURT, AIR, DOWN, DEAD }
 
 var type := 0
+var id := 0
+var hits := 0             # 挨過幾下，供測試統計
 var d: Dictionary
 var pos := Vector3.ZERO
 var vel := Vector3.ZERO
@@ -27,6 +29,7 @@ var side := 1.0
 var ring := 3.0
 var boss := false
 var elite := false        # 不會被輕易打飛
+var champ := false        # 強化種
 var poise := 0.0
 var frozen := 0.0
 var burning := 0.0

@@ -21,6 +21,13 @@ var god := false
 var bias := 0.0
 var limit := 900.0
 var prep := 0
+var plan_keys := "JJKK"
+var plan_i := 0
+var last_move := ""
+var used := {}
+var hit_sum := 0
+var hit_n := 0
+var counted := {}
 
 
 func _ready() -> void:
@@ -43,6 +50,14 @@ func _ready() -> void:
 	G.data.music = 0.0
 	if plan == "ui":
 		_ui_tour()
+	elif plan == "floors":
+		_floor_tour()
+	elif plan == "dolls":
+		_doll_tour()
+	elif plan == "moves":
+		_move_tour()
+	elif plan == "unique":
+		_check_unique()
 	else:
 		if prep > 0:
 			_prepare(prep)
@@ -115,12 +130,128 @@ func _ui_tour() -> void:
 	h.open_help()
 	await _wait(0.4)
 	await shot("help")
+	h.close()
+	h.open_moves()
+	await _wait(0.4)
+	await shot("moves")
+	get_tree().quit(0)
+
+
+## 檢查 90 個戰鬥樓層的場地配方沒有重複
+func _check_unique() -> void:
+	var seen := {}
+	for n in range(1, 101):
+		if Zones.is_rest(n):
+			continue
+		var r := Zones.recipe(n)
+		var k := "%d %d %d %d" % [r.shape, r.mark, r.layout, r.wall]
+		if seen.has(k):
+			print("SMOKE FAIL 第 %d 層與第 %d 層場地相同" % [n, seen[k]])
+			get_tree().quit(1)
+			return
+		seen[k] = n
+	print("SMOKE OK 場地各不相同：%d 層" % seen.size())
+	get_tree().quit(0)
+
+
+## 各層俯瞰
+func _floor_tour() -> void:
+	main.start(hero_id, 2)
+	var b: Battle = main.battle
+	b.hud.visible = false
+	b.set_process(false)
+	for n in range(from, to + 1):
+		if Zones.is_rest(n):
+			continue
+		b.floor_n = n
+		b.world.build(n)
+		b.hero.position = b.world.entry()
+		b.cam.position = Vector3(0, 27, b.world.edge(0.0) + 11.0)
+		b.cam.look_at(Vector3(0, 0, 1.5))
+		b.world.env.fog_enabled = false
+		await _wait(0.15)
+		await shot("floor_%03d" % n)
+	get_tree().quit(0)
+
+
+## 紙娃娃：三職業各穿十區裝備
+func _doll_tour() -> void:
+	var st := Node3D.new()
+	main.add_child(st)
+	var w := World.new()
+	st.add_child(w)
+	w.build(1)
+	var cam := Camera3D.new()
+	cam.fov = 40
+	st.add_child(cam)
+	cam.position = Vector3(0, 1.9, 13.0)
+	cam.rotation_degrees.x = -3
+	cam.current = true
+	for id in main.ORDER:
+		var ms := []
+		for z in 10:
+			var lk := {"base": [0, 0, 0]}
+			for s in Gear.SLOTS:
+				lk[s] = [z, [0, 1, 2, 3, 4][z % 5], 0]
+			var m := HeroModel.create(id, lk)
+			m.position = Vector3((z % 5 - 2) * 1.75, 2.3 if z < 5 else 0.0, 7.0)
+			m.rotation.y = 0.35
+			st.add_child(m)
+			ms.append(m)
+		for i in 10:
+			for m in ms:
+				m.animate(0.05, 0.0)
+		await _wait(0.2)
+		await shot("doll_%s" % id)
+		for m in ms:
+			m.queue_free()
+	get_tree().quit(0)
+
+
+## 每一招都實際放一次，確認沒有錯誤並量傷害
+func _move_tour() -> void:
+	G.hero_id = hero_id
+	_prepare(5)
+	main.start(hero_id, 2)
+	var b: Battle = main.battle
+	await _wait(0.5)
+	b.quest.n = 99999.0
+	for code in Moves.RAW[hero_id]:
+		b.horde.foes.clear()
+		b.hero.position = Vector3(0, 0, b.world.edge(0.0) * 0.45)
+		b.hero.yaw = PI
+		if b.hero.state == "act":
+			b.hero._end_act()
+		b.hero.air = false
+		b.hero.hp = b.hero.max_hp
+		b.spawn_t = 9.0
+		for i in 14:
+			var f := b.horde.spawn(FoeData.BONE, b.hero.position + Vector3((i % 5 - 2) * 1.2, 0, -1.8 - (i / 5) * 1.3))
+			f.max_hp = 1e6
+			f.hp = 1e6
+			f.state = Foe.CHASE
+			f.cd = 99.0
+		if code.begins_with("A"):
+			b.hero.launch(10.0)
+			await _wait(0.25)
+		b.hero._start(code)
+		await _wait(b.hero.mv.dur * 0.55)
+		if shots != "":
+			await shot("move_%s_%s" % [hero_id, code])
+		await _wait(b.hero.mv.dur * 0.55 + 1.2)
+		var sum := 0.0
+		var hit := 0
+		for f in b.horde.foes:
+			if f.max_hp > 9e5 and f.hp < f.max_hp:
+				hit += 1
+				sum += f.max_hp - f.hp
+		print("%s %-5s %s 命中 %2d 總倍率 %.1f 每秒 %.1f" % [hero_id, code, b.hero.mv.name, hit, sum / b.hero.power(), sum / b.hero.power() / b.hero.mv.dur])
 	get_tree().quit(0)
 
 
 func _process(dt: float) -> void:
 	var b: Battle = main.battle
-	if plan == "ui" or b == null or b.hero == null:
+	if plan != "play" or b == null or b.hero == null:
 		return
 	t += dt
 	floor_real += dt
@@ -132,7 +263,16 @@ func _process(dt: float) -> void:
 		next_shot = t + 2.3
 		shot_i += 1
 		shot("play_%s_%03d_f%d" % [hero_id, shot_i, b.floor_n])
+	for f in b.horde.foes:
+		if f.hp <= 0.0 and not f.elite and not b.cleared and not counted.has(f):
+			counted[f] = true
+			hit_sum += f.hits
+			hit_n += 1
 	if b.floor_n != last_floor:
+		print("樓層 %d 雜兵平均挨 %.1f 下才倒　招式 %d 種" % [last_floor, float(hit_sum) / maxf(1.0, hit_n), used.size()])
+		hit_sum = 0
+		hit_n = 0
+		counted.clear()
 		lines.append("樓層 %d 用時 %.0f 秒 Lv.%d 攻擊 %d 生命 %d/%d 藥水 %d" % [last_floor, floor_real, h.level, int(h.power()), int(h.hp), int(h.max_hp), int(G.prof().potion)])
 		print(lines[-1])
 		last_floor = b.floor_n
@@ -203,7 +343,19 @@ func _process(dt: float) -> void:
 			h.press("ult")
 		elif tgt and tgt.pos.distance_to(h.position) < h.info.aim + 1.0:
 			var r := randf()
-			h.press("s1" if r < 0.06 else ("s2" if r < 0.12 else ("heavy" if r < 0.27 else "light")))
+			h.sprint_hold = r > 0.7
+			if r < 0.04:
+				h.press("jump")
+			else:
+				h.press(plan_keys[plan_i])
+				if h.state == "act" and h.move_id != last_move:
+					last_move = h.move_id
+					used[h.move_id] = true
+					plan_i += 1
+				if plan_i >= plan_keys.length():
+					plan_i = 0
+					var ks := Moves.KEYS
+					plan_keys = Moves.SECRET.pick_random() if randf() < 0.3 else ks.pick_random() + ks.pick_random() + ks.pick_random() + ks.pick_random()
 
 
 func _rest(b: Battle) -> void:

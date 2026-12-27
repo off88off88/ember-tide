@@ -12,6 +12,11 @@ var stations := []       # 休息樓層設施 {id, pos, name}
 var solids := []         # [位置, 半徑]
 var braziers: Array[Vector3] = []
 var _body: Node3D
+var edges := PackedFloat32Array()   # 場地輪廓：64 個方向的半徑
+var patches := []                   # 冰面、泥沼 {k, pos, r}
+var recipe := {}
+var _inner := 0.0
+var gim: Gimmicks
 static var _noise: NoiseTexture2D
 
 
@@ -54,19 +59,95 @@ func _ready() -> void:
 		_noise.noise = fn
 
 
-func clamp_pos(p: Vector3) -> Vector3:
-	p.y = 0.0
+## 某個角度（atan2(x, z)）上場地有多寬
+func edge(a: float) -> float:
+	var u := fposmod(a / TAU, 1.0) * 64.0
+	var i := int(u) % 64
+	return lerpf(edges[i], edges[(i + 1) % 64], u - floorf(u))
+
+
+func inside(p: Vector3, margin := 0.0) -> bool:
+	return Vector2(p.x, p.z).length() < edge(atan2(p.x, p.z)) - margin
+
+
+## 把位置限制在場地內（不管障礙物），保留高度
+func limit(p: Vector3, margin := 0.0) -> Vector3:
 	var l := Vector2(p.x, p.z).length()
-	if l > radius - 0.6:
-		p *= (radius - 0.6) / l
-	for s in solids:
-		var d: Vector3 = p - s[0]
-		d.y = 0.0
-		var r: float = s[1] + 0.4
-		if d.length() < r and d.length() > 0.001:
-			p = s[0] + d.normalized() * r
-			p.y = 0.0
+	if l < _inner - margin:
+		return p
+	var e := edge(atan2(p.x, p.z)) - margin
+	if l > e:
+		p.x *= e / l
+		p.z *= e / l
 	return p
+
+
+func clamp_pos(p: Vector3, r := 0.4) -> Vector3:
+	p.y = 0.0
+	p = limit(p, 0.6)
+	for s in solids:
+		var dx: float = p.x - s[0].x
+		var dz: float = p.z - s[0].z
+		var rr: float = s[1] + r
+		var q := dx * dx + dz * dz
+		if q < rr * rr and q > 0.0001:
+			var k := rr / sqrt(q)
+			p.x = s[0].x + dx * k
+			p.z = s[0].z + dz * k
+	return p
+
+
+func blocked(p: Vector3, r := 0.0) -> bool:
+	for s in solids:
+		if Vector2(p.x - s[0].x, p.z - s[0].z).length() < s[1] + r:
+			return true
+	return false
+
+
+func entry() -> Vector3:
+	return Vector3(0, 0, edge(0.0) - 3.5)
+
+
+func exit_pos() -> Vector3:
+	return Vector3(0, 0, -edge(PI) + 2.6)
+
+
+func grip(p: Vector3) -> float:
+	for q in patches:
+		if q.k == "ice" and Vector2(p.x - q.pos.x, p.z - q.pos.z).length() < q.r:
+			return 0.13
+	return 1.0
+
+
+func pace(p: Vector3, air: bool) -> float:
+	if not air:
+		for q in patches:
+			if q.k == "mud" and Vector2(p.x - q.pos.x, p.z - q.pos.z).length() < q.r:
+				return 0.55
+	return 1.0
+
+
+func _outline(shape: int, rng: RandomNumberGenerator) -> void:
+	edges.resize(64)
+	var ph := rng.randf() * TAU
+	_inner = 999.0
+	for i in 64:
+		var a := TAU * i / 64.0
+		var c := absf(cos(a))
+		var s := absf(sin(a))
+		var k := 1.0
+		match shape:
+			1: k = 0.84 / maxf(c, s)
+			2: k = 0.92 / cos(fposmod(a, PI / 3.0) - PI / 6.0)
+			3: k = 0.94 + 0.13 * cos(5.0 * a + PI)
+			4: k = 1.0 / sqrt(pow(s / 0.72, 2.0) + pow(c / 1.2, 2.0))
+			5: k = 0.9 + 0.2 * cos(4.0 * a)
+			6: k = minf(0.66 / maxf(0.01, cos(fposmod(a, TAU / 3.0) - PI / 3.0)), 1.12)
+			7: k = 1.0 / maxf(s / 0.5, c / 1.25)
+			8: k = 1.0 / maxf(s / 1.2, c / 0.66)
+			9: k = 0.92 + 0.09 * sin(2.0 * a + ph) + 0.1 * sin(3.0 * a + ph * 2.0)
+		edges[i] = radius * k
+		_inner = minf(_inner, edges[i] - 0.2)
 
 
 func build(n: int) -> void:
@@ -77,6 +158,8 @@ func build(n: int) -> void:
 	stations.clear()
 	solids.clear()
 	braziers.clear()
+	patches.clear()
+	recipe = Zones.recipe(n)
 	portal = null
 	var z := Zones.zone(n)
 	var th: Dictionary = Zones.LIST[z]
@@ -84,6 +167,7 @@ func build(n: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = n * 7919 + 13
 	radius = 13.0 if rest else (27.0 if Zones.is_boss(n) else rng.randf_range(23.0, 28.0))
+	_outline(0 if rest else recipe.shape, rng)
 	var acc := Color(th.acc as String)
 	var light := Color(th.light as String)
 	var top := Color(th.sky[0] as String)
@@ -92,6 +176,30 @@ func build(n: int) -> void:
 	env.fog_light_color = low.lerp(top, 0.35)
 	env.ambient_light_color = Color(th.amb as String).lerp(Color("ffd9b0"), 0.35 if rest else 0.0)
 	env.ambient_light_energy = 1.15
+	env.fog_depth_end = 75.0
+	env.fog_depth_begin = 18.0
+	sun.light_energy = 0.9
+	var tint := Color.WHITE
+	if not rest:
+		match int(recipe.mood):
+			1:
+				tint = Color(0.55, 0.62, 0.95)
+				sun.light_energy = 0.75
+			2: tint = Color(1.12, 0.82, 0.66)
+			3:
+				env.fog_depth_begin = 10.0
+				env.fog_depth_end = 34.0
+				tint = Color(0.92, 0.95, 0.98)
+			4:
+				sun.light_energy = 1.15
+				tint = Color(1.05, 1.06, 1.08)
+			5: tint = Color.WHITE.lerp(acc, 0.42)
+	top *= tint
+	low *= tint
+	light *= tint
+	env.background_color = low
+	env.fog_light_color = low.lerp(top, 0.35)
+	env.ambient_light_color *= Color.WHITE.lerp(tint, 0.6)
 	sun.light_color = light
 	sun.rotation_degrees.y = 38 + rng.randf_range(-25, 25)
 	var mist := PlaneMesh.new()
@@ -108,6 +216,65 @@ func build(n: int) -> void:
 		_rest(th, acc, n)
 	else:
 		_props(th.prop, acc, th, rng)
+		Landmarks.build(self, n, th, acc, rng)
+	_weather("ember" if rest else recipe.weather)
+	gim = Gimmicks.new()
+	_body.add_child(gim)
+	gim.build(self, [] if rest else recipe.gims, rng, acc)
+
+
+## 找一個空位：離入口、出口和障礙物都夠遠
+func free_spot(rng: RandomNumberGenerator, gap: float, lo := 0.15, hi := 0.85) -> Vector3:
+	for i in 30:
+		var a := rng.randf() * TAU
+		var p := Vector3(sin(a), 0, cos(a)) * edge(a) * rng.randf_range(lo, hi)
+		if inside(p, gap) and not blocked(p, gap) and p.distance_to(entry()) > 5.0 and p.distance_to(exit_pos()) > 5.0:
+			var ok := true
+			for q in patches:
+				if p.distance_to(q.pos) < q.r + gap:
+					ok = false
+			if ok:
+				return p
+	return Vector3.INF
+
+
+## k: [速度, 顏色, 大小, 拉長, 搖擺, 透明度, 數量]
+const SKY := {
+	"dust": [Vector3(1.2, -0.2, 0.3), "ffe0a8", 0.05, 1.0, 0.8, 0.5, 90],
+	"leaf": [Vector3(1.6, -1.5, 0.6), "c98a3a", 0.13, 0.5, 1.2, 0.95, 70],
+	"petal": [Vector3(1.0, -1.3, 0.8), "ff9ac0", 0.11, 0.5, 1.2, 0.95, 110],
+	"ember": [Vector3(0.4, 1.7, 0.0), "ff8a2a", 0.05, 1.0, 0.9, 1.0, 90],
+	"ash": [Vector3(0.5, -0.9, 0.2), "8a8088", 0.07, 0.5, 0.9, 0.8, 140],
+	"firefly": [Vector3(0.1, 0.12, 0.0), "c8ff7a", 0.075, 1.0, 1.6, 1.0, 60],
+	"rain": [Vector3(-2.5, -19.0, 0.0), "a9c8e8", 0.02, 22.0, 0.0, 0.5, 260],
+	"storm": [Vector3(-8.0, -22.0, 2.0), "b8c8ff", 0.022, 26.0, 0.0, 0.6, 380],
+	"snow": [Vector3(0.4, -1.5, 0.2), "ffffff", 0.06, 1.0, 0.8, 0.95, 220],
+	"blizzard": [Vector3(-9.0, -4.0, 2.0), "eef6ff", 0.045, 3.0, 0.4, 0.9, 360],
+	"star": [Vector3(0.0, 0.5, 0.0), "d8c0ff", 0.045, 1.0, 0.5, 1.0, 120],
+}
+
+
+func _weather(k: String) -> void:
+	var w: Array = SKY[k]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in (w[6] if G.high() else w[6] / 2):
+		var p := Vector3(rng.randf(), rng.randf(), rng.randf())
+		for c in [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]:
+			st.set_uv(Vector2(c[0], c[1]))
+			st.add_vertex(p)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/weather.gdshader")
+	m.set_shader_parameter("vel", w[0])
+	m.set_shader_parameter("col", Color(w[1] as String))
+	m.set_shader_parameter("size", w[2])
+	m.set_shader_parameter("stretch", w[3])
+	m.set_shader_parameter("sway", w[4])
+	m.set_shader_parameter("alpha", w[5])
+	var mi := _mi(st.commit(), m)
+	mi.custom_aabb = AABB(Vector3(-90, -5, -90), Vector3(180, 60, 180))
 
 
 func _mi(m: Mesh, mat: Material, shadow := false) -> MeshInstance3D:
@@ -120,11 +287,16 @@ func _mi(m: Mesh, mat: Material, shadow := false) -> MeshInstance3D:
 
 
 func _floor(th: Dictionary, rest: bool) -> void:
-	var disc := CylinderMesh.new()
-	disc.top_radius = radius + 1.4
-	disc.bottom_radius = radius + 1.4
-	disc.height = 0.5
-	disc.radial_segments = 48
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 64:
+		var a0 := TAU * i / 64
+		var a1 := TAU * (i + 1) / 64
+		var p0 := Vector3(sin(a0), 0, cos(a0)) * (edge(a0) + 1.4)
+		var p1 := Vector3(sin(a1), 0, cos(a1)) * (edge(a1) + 1.4)
+		st.set_normal(Vector3.UP)
+		for v in [Vector3.ZERO, p1, p0]:
+			st.add_vertex(v)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/ground.gdshader")
 	m.set_shader_parameter("noise", _noise)
@@ -133,8 +305,9 @@ func _floor(th: Dictionary, rest: bool) -> void:
 	m.set_shader_parameter("glow", Color(0, 0, 0) if rest else Color(th.glow as String))
 	m.set_shader_parameter("radius", radius)
 	m.set_shader_parameter("accent", Color(th.acc as String))
-	var f := _mi(disc, m)
-	f.position.y = -0.25
+	m.set_shader_parameter("edges", edges)
+	m.set_shader_parameter("pat", 0 if rest else int(recipe.pat))
+	_mi(st.commit(), m)
 
 
 func _walls(th: Dictionary, acc: Color, rng: RandomNumberGenerator, top: Color, low: Color) -> void:
@@ -143,36 +316,63 @@ func _walls(th: Dictionary, acc: Color, rng: RandomNumberGenerator, top: Color, 
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var wall := Color(th.wall as String)
 	var glow := Color(acc.r, acc.g, acc.b, 0.0)
-	var seg := 32
-	var R := radius + 1.2
-	var bands := [[0.0, 0.8, 0.0, wall.darkened(0.25)], [0.8, 1.05, 0.12, wall.lightened(0.18)], [1.05, 4.6, 0.25, wall], [4.6, 5.0, 0.0, wall.lightened(0.18)], [5.0, 5.5, 0.1, wall.darkened(0.2)]]
+	var seg := 64
+	var R := 1.2
+	var style: int = recipe.wall if radius > 14.0 else 0
 	for i in seg:
 		var a0 := TAU * i / seg
 		var a1 := TAU * (i + 1) / seg
-		var window := i % 4 == 0
+		var m := i % 8
+		var bands := [[0.0, 0.8, 0.0, wall.darkened(0.25)], [0.8, 1.05, 0.12, wall.lightened(0.18)], [1.05, 4.6, 0.25, wall], [4.6, 5.0, 0.0, wall.lightened(0.18)], [5.0, 5.5, 0.1, wall.darkened(0.2)]]
+		if style == 1:
+			# 斷垣：高低不齊
+			var h := 0.9 + 3.4 * absf(sin(i * 1.7 + float(recipe.mark)) * cos(i * 0.61))
+			bands = [[0.0, 0.5, 0.0, wall.darkened(0.25)], [0.5, h, 0.15, wall], [h, h + 0.18, 0.05, wall.lightened(0.2)]]
+		elif style == 2:
+			# 矮欄：看得見塔外的天空
+			bands = [[0.0, 0.35, 0.0, wall.darkened(0.2)], [0.95, 1.25, 0.0, wall.lightened(0.2)]]
+			if i % 2 == 0:
+				_wall_quad(st, a0 + 0.02, a0 + 0.05, R - 0.02, 0.35, 0.95, wall.lightened(0.1))
 		for b in bands:
 			_wall_quad(st, a0, a1, R + b[2], b[0], b[1], b[3])
-		if window:
-			var am := (a0 + a1) * 0.5
-			var w := (a1 - a0) * 0.27
-			_wall_quad(st, am - w * 1.35, am + w * 1.35, R + 0.2, 1.5, 4.35, wall.lightened(0.28))
-			_wall_quad(st, am - w, am + w, R + 0.14, 1.7, 4.1, Color(top.r, top.g, top.b, 0.55))
-			_wall_quad(st, am - w * 0.1, am + w * 0.1, R + 0.08, 1.7, 4.1, wall.darkened(0.3))
-			_wall_quad(st, am - w, am + w, R + 0.08, 2.9, 3.05, wall.darkened(0.3))
-		elif i % 4 == 2:
-			# 旗幟
-			var am := (a0 + a1) * 0.5
-			var w := (a1 - a0) * 0.2
-			_wall_quad(st, am - w, am + w, R + 0.1, 1.5, 4.5, acc.darkened(0.55))
-			_wall_quad(st, am - w * 0.35, am + w * 0.35, R + 0.06, 2.5, 3.5, glow.lerp(Color(acc, 1), 0.5))
-		else:
-			_wall_quad(st, a0 + 0.02, a0 + 0.055, R - 0.1, 0.0, 5.3, wall.lightened(0.1))
+		var am := TAU * (i - m + 1.0) / seg
+		var w := TAU / seg * 0.62
+		match style:
+			0:
+				if m == 0:
+					_wall_quad(st, am - w * 1.35, am + w * 1.35, R + 0.2, 1.5, 4.35, wall.lightened(0.28))
+					_wall_quad(st, am - w, am + w, R + 0.14, 1.7, 4.1, Color(top.r, top.g, top.b, 0.55))
+					_wall_quad(st, am - w * 0.1, am + w * 0.1, R + 0.08, 1.7, 4.1, wall.darkened(0.3))
+					_wall_quad(st, am - w, am + w, R + 0.08, 2.9, 3.05, wall.darkened(0.3))
+				elif m == 4:
+					var bm := am + TAU * 4.0 / seg
+					_wall_quad(st, bm - w * 0.7, bm + w * 0.7, R + 0.1, 1.5, 4.5, acc.darkened(0.55))
+					_wall_quad(st, bm - w * 0.25, bm + w * 0.25, R + 0.06, 2.5, 3.5, glow.lerp(Color(acc, 1), 0.5))
+				elif m % 2 == 1:
+					_wall_quad(st, a0 + 0.02, a0 + 0.055, R - 0.1, 0.0, 5.3, wall.lightened(0.1))
+			1:
+				if m == 2:
+					_wall_quad(st, a0 + 0.01, a1 - 0.01, R - 0.12, 0.0, 5.2, wall.lightened(0.16))
+			3:
+				# 拱龕：發光的壁龕
+				if i % 4 == 0:
+					_wall_quad(st, a0 + 0.012, a1 - 0.012, R + 0.16, 1.1, 3.6, wall.darkened(0.55))
+					_wall_quad(st, a0 + 0.03, a1 - 0.03, R + 0.1, 1.1, 2.3, wall.lightened(0.3))
+					_wall_quad(st, a0 + 0.04, a1 - 0.04, R + 0.07, 2.4, 2.9, glow)
+				elif i % 4 == 2:
+					_wall_quad(st, a0 + 0.02, a1 - 0.02, R - 0.08, 0.0, 5.4, wall.lightened(0.12))
+			4:
+				# 高窗列柱
+				if i % 2 == 0:
+					_wall_quad(st, a0 + 0.018, a1 - 0.018, R + 0.15, 1.2, 4.5, Color(top.r, top.g, top.b, 0.4))
+				else:
+					_wall_quad(st, a0 + 0.02, a1 - 0.02, R - 0.1, 0.0, 5.5, wall.lightened(0.14))
 	_mi(st.commit(), MeshKit.toon())
 	# 低矮的火盆柱與碎裂的矮欄
 	var k := MeshKit.new()
 	for i in 8:
 		var a := TAU * (i + 0.5) / 8
-		var p := Vector3(sin(a), 0, cos(a)) * (radius + 0.3)
+		var p := Vector3(sin(a), 0, cos(a)) * (edge(a) + 0.3)
 		k.cyl(p + Vector3(0, 0.45, 0), 0.5, 0.36, 0.9, wall.lightened(0.1), Vector3.ZERO, 8)
 		k.cyl(p + Vector3(0, 1.0, 0), 0.34, 0.58, 0.26, Color("3a3438"), Vector3.ZERO, 8)
 		k.ball(p + Vector3(0, 1.16, 0), Vector3(0.44, 0.16, 0.44), glow, Vector3.ZERO, 3, 8)
@@ -186,13 +386,15 @@ func _walls(th: Dictionary, acc: Color, rng: RandomNumberGenerator, top: Color, 
 	_mi(k.mesh(), MeshKit.toon(), true)
 
 
-func _wall_quad(st: SurfaceTool, a0: float, a1: float, r: float, y0: float, y1: float, col: Color) -> void:
-	var A := Vector3(sin(a0) * r, y0, cos(a0) * r)
-	var B := Vector3(sin(a1) * r, y0, cos(a1) * r)
-	var C := Vector3(sin(a1) * r, y1, cos(a1) * r)
-	var D := Vector3(sin(a0) * r, y1, cos(a0) * r)
-	var am := (a0 + a1) * 0.5
-	st.set_normal(Vector3(-sin(am), 0.15, -cos(am)).normalized())
+## off 是相對場地邊界往外的距離
+func _wall_quad(st: SurfaceTool, a0: float, a1: float, off: float, y0: float, y1: float, col: Color) -> void:
+	var p0 := Vector3(sin(a0), 0, cos(a0)) * (edge(a0) + off)
+	var p1 := Vector3(sin(a1), 0, cos(a1)) * (edge(a1) + off)
+	var A := p0 + Vector3.UP * y0
+	var B := p1 + Vector3.UP * y0
+	var C := p1 + Vector3.UP * y1
+	var D := p0 + Vector3.UP * y1
+	st.set_normal(((p1 - p0).cross(Vector3.UP) + Vector3.UP * 0.05).normalized())
 	st.set_color(col)
 	for v in [A, B, C, A, C, D]:
 		st.add_vertex(v)
@@ -216,7 +418,7 @@ func _grass(base: Color, tip: Color, count: int, h: float, rng: RandomNumberGene
 	mm.instance_count = count if G.high() else count / 2
 	for i in mm.instance_count:
 		var a := rng.randf() * TAU
-		var r := sqrt(rng.randf_range(rmin * rmin, 1.0)) * (radius + 0.6)
+		var r := sqrt(rng.randf_range(rmin * rmin, 1.0)) * (edge(a) + 0.6)
 		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.6, 1.25)), Vector3(sin(a) * r, 0, cos(a) * r)))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
@@ -231,7 +433,7 @@ func _grass(base: Color, tip: Color, count: int, h: float, rng: RandomNumberGene
 
 func _edge(rng: RandomNumberGenerator, lo := 0.78, hi := 0.96) -> Vector3:
 	var a := rng.randf() * TAU
-	return Vector3(sin(a), 0, cos(a)) * radius * rng.randf_range(lo, hi)
+	return Vector3(sin(a), 0, cos(a)) * edge(a) * rng.randf_range(lo, hi)
 
 
 func _props(kind: String, acc: Color, th: Dictionary, rng: RandomNumberGenerator) -> void:
@@ -366,7 +568,7 @@ func _props(kind: String, acc: Color, th: Dictionary, rng: RandomNumberGenerator
 			for i in 12:
 				var p := _edge(rng, 0.6, 0.96)
 				k.cyl(p + Vector3(0, 0.3, 0), 0.24, 0.0, 0.9, Color("1c1922"), Vector3(rng.randf_range(-30, 30), 0, rng.randf_range(-30, 30)), 5)
-	_mi(k.mesh(), MeshKit.toon(), true)
+	_mi(k.mesh(), MeshKit.prop(), true)
 
 
 func _ruin(k: MeshKit, p: Vector3, stone: Color, moss: Color, rng: RandomNumberGenerator) -> void:

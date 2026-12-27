@@ -44,6 +44,44 @@ static func info(n: int) -> Dictionary:
 	return LIST[zone(n)]
 
 
+# ---------- 每層變化 ----------
+const SHAPES := ["圓形", "方形", "六角", "花瓣", "長廊", "四葉", "三角", "窄橋", "橫廳", "崩塌"]
+const MARKS := ["乾涸噴泉", "枯死大樹", "斷首石像", "方尖碑", "墜鐘", "深井", "祭壇", "碑中劍", "渾天儀", "空囚籠", "巨獸遺骨", "斷拱", "石棺", "晶簇", "破風車", "地火口"]
+const LAYOUTS := ["空曠", "環柱", "雙列柱", "四方陣", "散落", "螺旋", "十字牆", "大道", "雙環", "迷陣"]
+const GIMS := {
+	"barrel": "爆燃桶　打破會炸傷敵人", "vent": "火柱噴口　冒煙時快離開", "bolt": "落雷　敵我都會被劈中",
+	"ice": "冰面　跑動會打滑", "mud": "泥沼　踩進去會變慢，可以跳過", "spring": "治療泉　每座回復 3 次",
+	"pad": "彈跳台　踩上去衝上高空", "blade": "旋刃　跳起來就能躲開",
+}
+const MOODS := ["", "夜", "暮", "霧", "晴", "異光"]
+const WEATHER := [
+	["dust", "leaf", "ember"], ["firefly", "rain", "leaf"], ["rain", "firefly", "dust"], ["snow", "blizzard", "star"], ["ember", "ash", "ember"],
+	["petal", "leaf", "firefly"], ["petal", "ash", "rain"], ["rain", "storm", "star"], ["star", "firefly", "star"], ["ember", "ash", "star"],
+]
+
+
+## 這一層的場地配方。固定由樓層數算出，同一層每次都一樣，沒有兩層相同
+static func recipe(n: int) -> Dictionary:
+	var z := zone(n)
+	var i := (n - 1) % 10
+	var g := GIMS.keys()
+	var a := (i * 3 + z) % 8
+	var b := (a + 1 + (i + z * 2) % 7) % 8
+	var gim := [g[a]]
+	if i % 3 != 1 and n > 3 and not is_boss(n):
+		gim.append(g[b])
+	return {
+		"shape": (i * 3 + z * 7) % 10, "pat": (i * 4 + z) % 9, "wall": (i + z * 2) % 5, "mark": (i * 5 + z * 9) % 16,
+		"layout": 0 if is_boss(n) else 1 + (i * 2 + z * 5 + i / 5) % 9, "gims": gim, "mood": (i + z) % 6,
+		"weather": WEATHER[z][(i + i / 3) % 3],
+	}
+
+
+static func place(n: int) -> String:
+	var r := recipe(n)
+	return "%s的%s" % [SHAPES[r.shape], MARKS[r.mark]]
+
+
 static func hp_mul(n: int) -> float:
 	return (1.0 + 0.07 * (n - 2)) * pow(1.029, n - 2)
 
@@ -67,7 +105,7 @@ static func quest(n: int) -> Dictionary:
 		6:
 			return {"kind": "survive", "n": 40.0, "text": "撐過燼潮"}
 		_:
-			return {"kind": "slay", "n": 70 + (n % 10) * 8 + z * 7, "text": "擊破敵人"}
+			return {"kind": "slay", "n": 48 + (n % 10) * 6 + z * 5, "text": "擊破敵人"}
 
 
 static func pick(z: int) -> int:

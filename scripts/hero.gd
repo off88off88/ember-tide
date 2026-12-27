@@ -19,17 +19,27 @@ var move_id := ""
 var mv: Dictionary
 var mt := 0.0
 var ev_i := 0
-var chain := 0
-var chain_t := 0.0
+var seq := ""             # 目前連段按過的攻擊鍵
+var seq_t := 0.0
+var vy := 0.0
+var air := false
+var air_dash := false
+var air_n := 0
+var sprint := false
+var sprint_hold := false   # 按住跑步鍵
+var run_t := 0.0
+var dive := {}
+var look := ""
+var blob: MeshInstance3D
 var buffer := ""
 var buffer_t := 0.0
 var inv := 0.0
-var cd := {"s1": 0.0, "s2": 0.0, "dodge": 0.0, "potion": 0.0}
+var cd := {"dodge": 0.0, "potion": 0.0}
 var buff := 0.0
 var flash := 0.0
 var repeat := {}
 var stick := Vector2.ZERO
-var hold_light := false
+var hold_key := ""
 var step_t := 0.0
 
 
@@ -37,13 +47,29 @@ func setup(b: Battle, hid: String) -> void:
 	battle = b
 	id = hid
 	info = Moves.INFO[id]
-	model = HeroModel.create(id)
-	add_child(model)
 	refresh(true)
+	var sh := MeshInstance3D.new()
+	var q := PlaneMesh.new()
+	q.size = Vector2(1.7, 1.7)
+	sh.mesh = q
+	var bm := ShaderMaterial.new()
+	bm.shader = load("res://shaders/blob.gdshader")
+	sh.material_override = bm
+	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sh)
+	blob = sh
 
 
 func refresh(full := false) -> void:
 	var p := G.prof()
+	var lk := JSON.stringify(Gear.look(p))
+	if lk != look:
+		look = lk
+		var old := model
+		model = HeroModel.create(id, Gear.look(p))
+		add_child(model)
+		if old:
+			old.queue_free()
 	stat = Gear.total(p)
 	level = int(p.lv)
 	var ratio := hp / maxf(1.0, max_hp)
@@ -61,7 +87,7 @@ func targetable() -> bool:
 
 
 func ghost() -> bool:
-	return state == "dodge" or (state == "act" and mv.get("inv", false))
+	return state == "dodge" or air or (state == "act" and mv.get("inv", false))
 
 
 func fwd() -> Vector3:
@@ -78,12 +104,12 @@ func step(dt: float) -> void:
 		cd[k] = maxf(0.0, cd[k] - dt)
 	inv = maxf(0.0, inv - dt)
 	buff = maxf(0.0, buff - dt)
-	chain_t -= dt
-	if chain_t <= 0.0 and state == "move":
-		chain = 0
+	seq_t -= dt
+	if seq_t <= 0.0 and state == "move":
+		seq = ""
 	buffer_t -= dt
 	if buffer_t <= 0.0:
-		buffer = "light" if hold_light else ""
+		buffer = hold_key
 	if state != "dead" and battle.mods.regen > 0.0:
 		hp = minf(max_hp, hp + max_hp * battle.mods.regen * dt)
 	flash = maxf(0.0, flash - dt * 5.0)
@@ -92,7 +118,13 @@ func step(dt: float) -> void:
 	var want := battle.stick_to_world(stick)
 	match state:
 		"move":
-			vel = vel.lerp(want * spd, minf(1.0, dt * 14.0))
+			if want.length() < 0.3:
+				sprint = false
+			elif sprint_hold or want.length() > 0.3 and run_t > 0.0:
+				sprint = true
+			run_t -= dt
+			var grip: float = battle.world.grip(position) if not air else 0.45
+			vel = vel.lerp(want * spd * (1.5 if sprint else 1.0) * battle.world.pace(position, air), minf(1.0, dt * 14.0 * grip))
 			if want.length() > 0.15:
 				yaw = lerp_angle(yaw, atan2(want.x, want.z), minf(1.0, dt * 16.0))
 			_consume()
@@ -113,22 +145,26 @@ func step(dt: float) -> void:
 			var go: float = mv.go
 			var k := clampf(1.0 - absf(u - 0.35) / 0.35, 0.0, 1.0)
 			var v: float = go / mv.dur * k * 2.85
-			if go > 0.0 and go < 5.0 and battle.horde.nearest(position + fwd() * 1.2, 0.9):
+			if go > 0.0 and go < 3.5 and battle.horde.nearest(position + fwd() * 1.2, 0.9):
 				v *= 0.25
 			vel = fwd() * v + want * spd * (0.45 if move_id == "ult" else (0.3 if id == "elf" else 0.12))
-			if u >= mv.can:
+			if dive:
+				vel *= 0.4
+			if u >= mv.can and dive.is_empty():
 				if buffer != "":
 					_end_act()
 					_consume()
 				elif want.length() > 0.3 and u >= minf(1.0, mv.can + 0.12):
 					_end_act()
-			if state == "act" and u >= 1.0:
+			if state == "act" and u >= 1.0 and dive.is_empty():
 				_end_act()
 		"dodge":
 			mt += dt
-			vel = fwd() * lerpf(17.0, 6.0, mt / 0.32)
+			vel = fwd() * lerpf(17.0, 8.0, mt / 0.32)
 			if mt >= 0.32:
 				state = "move"
+				if want.length() > 0.3:
+					run_t = 0.2   # 閃避後繼續推方向就接跑步
 				model.play("idle", 1.0, true)
 				_consume()
 		"hurt":
@@ -139,57 +175,129 @@ func step(dt: float) -> void:
 				model.play("idle", 1.0, true)
 		_:
 			vel = vel.lerp(Vector3.ZERO, minf(1.0, dt * 8.0))
-	position += vel * dt
-	position = battle.world.clamp_pos(position)
+	_vertical(dt)
+	var flat := position + vel * dt
+	flat = battle.world.clamp_pos(flat)
+	position = Vector3(flat.x, position.y, flat.z)
+	blob.position.y = 0.05 - position.y
+	blob.scale = Vector3.ONE / (1.0 + position.y * 0.25)
 	rotation.y = yaw
+	if state == "move" and air:
+		model.air_pose = 1 if vy > 0.0 else 2
+	else:
+		model.air_pose = 0
 	model.animate(dt, vel.length() if state == "move" else 0.0)
-	if state == "move" and vel.length() > 4.0:
+	if state == "move" and vel.length() > 4.0 and not air:
 		step_t -= dt
 		if step_t <= 0.0:
-			step_t = 0.22
+			step_t = 0.09 if sprint else 0.22
 			battle.fx.mote(position + Vector3.UP * 0.1, Vector3(0, 0.6, 0), Color(0.35, 0.3, 0.28), 0.35, 0.5)
 
 
+## 跳躍、下墜與落地
+func _vertical(dt: float) -> void:
+	if not air:
+		position.y = 0.0
+		return
+	vy -= (70.0 if dive else 27.0) * dt
+	if state == "dodge":
+		vy = 0.0
+	position.y += vy * dt
+	if position.y <= 0.0 and vy <= 0.0:
+		position.y = 0.0
+		air = false
+		air_dash = false
+		air_n = 0
+		vy = 0.0
+		battle.fx.mote(position, Vector3(1.5, 0.4, 0), Color(0.4, 0.36, 0.33), 0.35, 0.7)
+		battle.fx.mote(position, Vector3(-1.5, 0.4, 0), Color(0.4, 0.36, 0.33), 0.35, 0.7)
+		if dive:
+			var d := dive
+			dive = {}
+			var o := d.duplicate()
+			o["f"] = 0.6
+			o["dmg"] = d.dmg * (1.0 + minf(1.0, d.h * 0.12))   # 越高砸得越重
+			_event("quake", o)
+			mt = mv.dur * 0.7
+
+
+func launch(v: float) -> void:
+	air = true
+	vy = v
+	position.y = maxf(position.y, 0.02)
+
+
+func jump() -> void:
+	if air or state in ["dead", "win", "hurt"]:
+		return
+	if state == "act" and (move_id == "ult" or mt / mv.dur < 0.45):
+		return
+	if state == "act":
+		_end_act()
+	launch(11.0)
+	Snd.play("dash", 0.35)
+
+
 func _consume() -> void:
-	if buffer == "" or state == "dead" or state == "win" or battle.peace and buffer != "dodge":
+	if buffer == "" or state == "dead" or state == "win":
 		return
 	var b := buffer
-	match b:
-		"light":
-			chain = chain % 5 + 1
-			_start("l%d" % chain)
-		"heavy":
-			_start("h%d" % mini(chain, 4))
-			chain = 0
-		"dodge":
-			if cd.dodge > 0.0:
-				return
-			_dodge()
-		"s1", "s2":
-			if cd[b] > 0.0:
-				buffer = ""
-				return
-			cd[b] = Moves.M[id][b].cd * (1.0 - battle.mods.cdr)
-			_start(b)
-			battle.hud.callout(info[b], info.col)
-		"ult":
-			if gauge < 100.0:
-				buffer = ""
-				return
-			gauge = 0.0
-			_start("ult")
-			battle.on_ult(info.ult)
 	buffer = ""
+	match b:
+		"dodge":
+			if cd.dodge <= 0.0 and not (air and air_dash):
+				_dodge()
+			return
+		"jump":
+			jump()
+			return
+	if battle.peace:
+		return
+	if b == "ult":
+		if gauge < 100.0:
+			return
+		gauge = 0.0
+		seq = ""
+		vy = 0.0
+		_start("ult")
+		battle.on_ult(mv.name)
+		return
+	if air:
+		if air_n >= 5 and b != "K":
+			return
+		air_n += 1
+		_start("A" + b)
+		seq = ""
+	elif sprint and vel.length() > info.spd * 1.15:
+		_start("R" + b)
+		seq = b
+	else:
+		if seq.length() >= 4:
+			seq = ""
+		seq += b
+		_start(Moves.resolve(seq))
+		if mv.fin:
+			battle.hud.callout(mv.name, Color("ffd36a") if mv.secret else info.col, 40 if mv.secret else 30)
+			if mv.secret:
+				battle.fx.pillar(position, 1.6, 6.0, info.col, 0.5)
+				Snd.play("ult", 0.5)
+				battle.on_secret(seq)
+	battle.hud.move_name = mv.name
+	battle.hud.move_t = 1.1
 
 
 func _start(m: String) -> void:
 	state = "act"
 	move_id = m
-	mv = Moves.M[id][m]
+	mv = Moves.find(id, m)
+	sprint = false
+	run_t = 0.0
+	battle.hud.stick_full = 0.0
+	dive = {}
 	mt = 0.0
 	ev_i = 0
 	repeat = {}
-	chain_t = mv.dur + 0.45
+	seq_t = mv.dur + 0.55
 	var want := battle.stick_to_world(stick)
 	# 自動瞄準：有推搖桿就優先往那個方向找目標
 	var aim_yaw := atan2(want.x, want.z) if want.length() > 0.3 else yaw
@@ -204,11 +312,12 @@ func _start(m: String) -> void:
 
 
 func _end_act() -> void:
-	if move_id in ["h0", "h1", "h2", "h3", "h4", "s1", "s2", "ult", "l5"]:
-		chain = 0
-	chain_t = 0.4
+	seq_t = 0.5
+	if mv.fin:
+		seq = ""
 	state = "move"
 	repeat = {}
+	dive = {}
 	model.play("idle", 1.0, true)
 
 
@@ -219,8 +328,10 @@ func _dodge() -> void:
 	state = "dodge"
 	mt = 0.0
 	inv = 0.42
-	cd.dodge = 0.7
-	chain = 0
+	cd.dodge = 0.6
+	seq = ""
+	air_dash = air
+	repeat = {}
 	model.play("dodge", 0.34)
 	Snd.play("dash", 0.6)
 	for i in 6:
@@ -228,7 +339,7 @@ func _dodge() -> void:
 
 
 func take_hit(dmg: float, dir: Vector3) -> void:
-	if inv > 0.0 or ghost() or not targetable() or battle.peace:
+	if inv > 0.0 or state == "dodge" or (state == "act" and mv.inv) or not targetable() or battle.peace:
 		return
 	dmg *= randf_range(0.9, 1.1) * (0.6 if buff > 0.0 and id == "knight" else 1.0)
 	hp -= dmg
@@ -251,15 +362,18 @@ func take_hit(dmg: float, dir: Vector3) -> void:
 		hp = 0.0
 		state = "dead"
 		repeat = {}
+		dive = {}
 		model.play("dead", 1.3)
 		battle.on_dead()
 		return
 	inv = 0.55
-	if state == "act" and (id == "knight" or move_id.begins_with("s")) and dmg < max_hp * 0.16:
+	if state == "act" and (id == "knight" or mv.fin) and dmg < max_hp * 0.16:
 		return   # 出招中霸體，小傷害不中斷
 	if dmg < max_hp * 0.05:
 		return
 	state = "hurt"
+	seq = ""
+	dive = {}
 	mt = 0.0
 	repeat = {}
 	vel = dir * 5.0
@@ -288,14 +402,24 @@ func _event(kind: String, p) -> void:
 	var h := battle.horde
 	var area: float = 1.0 + battle.mods.area
 	var pw := power()
+	if state == "act" and mv.fin:
+		pw *= 1.0 + battle.mods.fin
 	var up := Vector3.UP
 	match kind:
 		"sfx":
 			Snd.play(p)
+		"leap", "hop":
+			launch(maxf(vy, p) if kind == "hop" else p)
+		"dive":
+			launch(4.0)
+			dive = p.duplicate()
+			dive["h"] = position.y + 1.0
 		"arc":
 			var r: float = p.r * area
 			var col: Color = Moves.BLUE if id == "knight" else info.col
-			if buff > 0.0 or battle.weapon_plus >= 7:
+			if p.has("col"):
+				col = p.col
+			elif buff > 0.0 or battle.weapon_plus >= 7:
 				col = Moves.GOLD
 			var at := position + up * 1.0
 			if p.get("vert", false):
@@ -312,10 +436,10 @@ func _event(kind: String, p) -> void:
 			Snd.play("heavy", 0.8)
 			battle.on_swing(h.hit_line(at, yaw, p.len * area, p.w * area, pw * p.dmg, p.kb, p), true)
 		"ram":
-			fx.slash(position + up * 0.9 + fwd() * 0.8, yaw, 2.6, 150, Moves.BLUE, 0, false, 0.2)
+			fx.slash(position + up * 0.9 + fwd() * 0.8, yaw, 2.6, 150, p.get("col", Moves.BLUE), 0, false, 0.2)
 			battle.on_swing(h.hit_line(position, yaw, 3.0 * area, 1.7 * area, pw * 0.8, 10.0, {"up": 5.0}), false)
 		"quake":
-			var at := position + fwd() * float(p.f)
+			var at := _ground() + fwd() * float(p.f)
 			var r: float = p.r * area
 			fx.ring(at, r, p.col)
 			fx.pillar(at, r * 0.45, 3.5 if not p.has("big") else 9.0, p.col, 0.5)
@@ -326,15 +450,16 @@ func _event(kind: String, p) -> void:
 			battle.shake(0.8 if p.has("big") else 0.4)
 			battle.on_swing(h.hit_arc(at, 0, r, PI, pw * p.dmg, p.kb, p), true)
 		"wave":
-			battle.shoot("wave", p.n, p.spread, 20.0, pw * p.dmg, {"pierce": 99, "kb": p.kb, "up": p.up, "rad": 1.5 * area, "life": 0.7})
+			battle.shoot("wave", p.n, p.get("spread", 0.0), 20.0, pw * p.dmg, {"pierce": 99, "kb": p.kb, "up": p.up, "rad": 1.5 * area, "life": 0.7})
 			Snd.play("wind")
 		"proj":
 			var o := {"pierce": p.get("pierce", 1), "kb": 3.0 if p.kind == "arrow" else 6.0, "up": p.get("up", 0.0), "boom": p.get("boom", 0.0) * area,
-				"rad": {"fire": 0.6, "orb": 1.0, "arrow": 0.45, "bolt": 0.9}[p.kind] * area, "life": 0.62 if p.kind != "bolt" else 0.75}
+				"freeze": p.get("freeze", 0.0), "down": p.get("down", false),
+				"rad": {"fire": 0.6, "orb": 1.0, "arrow": 0.45, "bolt": 0.9, "ice": 0.5}[p.kind] * area, "life": 0.62 if p.kind != "bolt" else 0.75}
 			if p.kind == "fire" or p.kind == "orb":
 				o.life = 0.85
 			battle.shoot(p.kind, p.n, p.get("spread", 0.0), p.spd, pw * p.dmg, o)
-			Snd.play("fire" if id == "mage" else "bow", 0.7)
+			Snd.play("ice" if p.kind == "ice" else ("fire" if id == "mage" else "bow"), 0.6)
 		"nova":
 			fx.ring(position, p.r * area, p.col)
 			fx.slash(position + up, yaw, p.r * area * 0.9, 340, p.col)
@@ -349,8 +474,10 @@ func _event(kind: String, p) -> void:
 			battle.on_swing(h.hit_arc(position, yaw, p.r * area, deg_to_rad(p.a), pw * p.dmg, 3.0, {"up": p.get("up", 0.0), "burn": true}), false)
 		"pillars":
 			for i in int(p.n):
-				var at := position
-				if p.has("ring"):
+				var at := _ground()
+				if p.has("line"):
+					at += fwd() * (2.0 + i * p.line)
+				elif p.has("ring"):
 					var a: float = TAU * i / p.n + yaw
 					at += Vector3(sin(a), 0, cos(a)) * p.ring
 				else:
@@ -369,23 +496,24 @@ func _event(kind: String, p) -> void:
 			var t := h.nearest(position + fwd() * float(p.dist), 7.0)
 			battle.meteor(t.pos if t else position + fwd() * float(p.dist), p.r * area, pw * p.dmg)
 		"meteors":
-			repeat = {"t": 0.0, "n": p.n, "every": p.every * mv.dur, "f": func(_n):
+			repeat = {"t": 0.0, "n": p.n, "every": p.every, "f": func(_n):
 				var a := randf() * TAU
 				var t := h.nearest(position + Vector3(sin(a), 0, cos(a)) * randf_range(2, 9), 5.0)
 				battle.meteor(t.pos if t else position + Vector3(sin(a), 0, cos(a)) * randf_range(3, 10), p.r * area, pw * p.dmg)}
 		"frost":
 			var r: float = p.r * area
-			fx.ring(position, r, Moves.ICE, 0.6)
-			for i in 14:
-				var a := TAU * i / 14
-				var q := position + Vector3(sin(a), 0, cos(a)) * r * randf_range(0.35, 0.9)
+			var c := _ground() + fwd() * float(p.get("f", 0.0))
+			fx.ring(c, r, Moves.ICE, 0.6)
+			for i in int(4 + r * 1.3):
+				var a := randf() * TAU
+				var q := c + Vector3(sin(a), 0, cos(a)) * r * randf_range(0.35, 0.9)
 				battle.ice_spike(q)
-			fx.burst(position + up * 0.5, Moves.ICE, 26, 9.0, 0.3)
+			fx.burst(c + up * 0.5, Moves.ICE, 16, 8.0, 0.3)
 			Snd.play("ice")
 			battle.shake(0.35)
-			battle.on_swing(h.hit_arc(position, 0, r, PI, pw * p.dmg, 1.0, {"freeze": p.freeze}), true)
+			battle.on_swing(h.hit_arc(c, 0, r, PI, pw * p.dmg, 1.0, {"freeze": p.freeze}), true)
 		"vines":
-			var at := position + fwd() * 4.0
+			var at := _ground() + fwd() * float(p.get("f", 4.0))
 			var r: float = p.r * area
 			fx.ring(at, r, Moves.WIND, 0.7)
 			for i in 12:
@@ -394,29 +522,33 @@ func _event(kind: String, p) -> void:
 			Snd.play("wind")
 			battle.on_swing(h.hit_arc(at, 0, r, PI, pw * p.dmg, 5.0, {"freeze": p.freeze, "pull": true}), true)
 		"storm":
-			battle.area("storm", position + fwd() * float(p.f), p.r * area, p.life, pw * p.dmg)
+			battle.area("storm", _ground() + fwd() * float(p.f), p.r * area, p.life, pw * p.dmg, p.get("col", Moves.WIND))
 			Snd.play("wind", 0.7)
 		"rain":
-			battle.area("rain", position + fwd() * float(p.f), p.r * area, p.life, pw * p.dmg)
+			battle.area("rain", _ground() + fwd() * float(p.f), p.r * area, p.life, pw * p.dmg, p.get("col", Moves.WIND))
 			Snd.play("bow")
 		"volley":
-			repeat = {"t": 0.0, "n": p.n, "every": p.every * mv.dur, "f": func(n):
-				battle.shoot("bolt", 8, 45.0, 32.0, pw * 0.9, {"pierce": 99, "kb": 5.0, "up": 4.0, "rad": 0.9 * area, "life": 0.6, "off": n * 17.0})
+			repeat = {"t": 0.0, "n": p.n, "every": p.every, "f": func(n):
+				battle.shoot("bolt" if p.gap > 20.0 else "arrow", p.fan, p.gap, 32.0, pw * p.dmg, {"pierce": 99, "kb": 5.0, "up": 4.0, "rad": 0.9 * area, "life": 0.6, "off": n * 17.0 if p.gap > 20.0 else 0.0})
 				Snd.play("bow", 0.6)}
 		"spin":
-			repeat = {"t": 0.0, "n": p.n, "every": p.every * mv.dur, "f": func(n):
-				var r: float = (5.0 + (11 - n) * 0.45) * area
+			repeat = {"t": 0.0, "n": p.n, "every": p.every, "f": func(n):
+				var r: float = (p.r if p.r > 0.0 else 5.0 + (11 - n) * 0.45) * area
 				fx.slash(position + up * randf_range(0.6, 1.5), randf() * TAU, r, 340, Moves.BLUE, randf_range(-9, 9), n % 2 == 0, 0.34)
 				Snd.play("swing2", 0.7)
-				battle.on_swing(h.hit_arc(position, 0, r, PI, pw * 1.1, 1.0, {"pull": true, "up": 3.0}), false)}
+				battle.on_swing(h.hit_arc(position, 0, r, PI, pw * p.dmg, 1.0, {"pull": true, "up": 3.0}), false)}
 		"cry":
-			buff = 9.0
+			buff = 12.0
 			fx.ring(position, 8.0 * area, Moves.GOLD, 0.6)
 			fx.pillar(position, 1.8, 7.0, Moves.GOLD, 0.9)
 			heal(0.18)
 			Snd.play("horn")
 			battle.shake(0.4)
 			battle.on_swing(h.hit_arc(position, 0, 8.0 * area, PI, pw * 1.6, 15.0, {"up": 6.0}), true)
+
+
+func _ground() -> Vector3:
+	return Vector3(position.x, 0, position.z)
 
 
 func _chain(n: int, dmg: float) -> void:

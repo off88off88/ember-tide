@@ -2,7 +2,7 @@ extends Node
 ## 全域狀態：存檔、設定、螢幕與輸入判斷。
 
 const SAVE_PATH := "user://save.json"
-const VERSION := "1.0.0"
+const VERSION := "2.0"
 
 const MAX_LV := 99
 const MAX_POTION := 5
@@ -116,17 +116,16 @@ func _setup_input() -> void:
 	var keys := {
 		"left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
 		"up": [KEY_W, KEY_UP], "down": [KEY_S, KEY_DOWN],
-		"light": [KEY_J], "heavy": [KEY_K], "dodge": [KEY_SPACE, KEY_L],
-		"skill1": [KEY_U, KEY_Q], "skill2": [KEY_I, KEY_E], "ult": [KEY_O, KEY_R],
+		"J": [KEY_J], "K": [KEY_K], "U": [KEY_U, KEY_Q], "I": [KEY_I, KEY_E],
+		"jump": [KEY_SPACE], "dodge": [KEY_L, KEY_SHIFT], "run": [KEY_SHIFT], "ult": [KEY_O, KEY_R],
 		"pause": [KEY_ESCAPE, KEY_P],
 	}
 	var pads := {
-		"light": JOY_BUTTON_X, "heavy": JOY_BUTTON_Y, "dodge": JOY_BUTTON_A,
-		"skill1": JOY_BUTTON_LEFT_SHOULDER, "skill2": JOY_BUTTON_RIGHT_SHOULDER,
-		"ult": JOY_BUTTON_B, "pause": JOY_BUTTON_START,
+		"J": JOY_BUTTON_X, "K": JOY_BUTTON_Y, "U": JOY_BUTTON_LEFT_SHOULDER, "I": JOY_BUTTON_RIGHT_SHOULDER,
+		"jump": JOY_BUTTON_A, "dodge": JOY_BUTTON_B, "run": JOY_BUTTON_B, "pause": JOY_BUTTON_START,
 	}
 	var axes := {"left": [JOY_AXIS_LEFT_X, -1.0], "right": [JOY_AXIS_LEFT_X, 1.0],
-		"up": [JOY_AXIS_LEFT_Y, -1.0], "down": [JOY_AXIS_LEFT_Y, 1.0]}
+		"up": [JOY_AXIS_LEFT_Y, -1.0], "down": [JOY_AXIS_LEFT_Y, 1.0], "ult": [JOY_AXIS_TRIGGER_RIGHT, 1.0]}
 	for a in keys:
 		InputMap.add_action(a, 0.25)
 		for k in keys[a]:

@@ -22,12 +22,21 @@ var root: Control          # 目前開啟的面板
 var hp_lag := 1.0
 var t := 0.0
 
-const KEYS := {"light": "J", "heavy": "K", "dodge": "空白", "s1": "U", "s2": "I", "ult": "O", "potion": "H", "pause": "Esc"}
+var stick_full := 0.0      # 搖桿推到底多久了
+var move_name := ""
+var move_t := 0.0
+var note := ""
+var note_t := 0.0
+var _spin := -0.4
+
+const LABEL := {"J": "J", "K": "K", "U": "U", "I": "I", "jump": "空白", "dodge": "L", "ult": "O", "potion": "H", "pause": "Esc"}
 const GLYPH := {
-	"knight": {"light": "斬", "heavy": "重", "dodge": "閃", "s1": "衝", "s2": "吼", "ult": "絕"},
-	"mage": {"light": "焰", "heavy": "爆", "dodge": "閃", "s1": "霜", "s2": "雷", "ult": "絕"},
-	"elf": {"light": "射", "heavy": "貫", "dodge": "閃", "s1": "風", "s2": "藤", "ult": "絕"},
+	"knight": {"J": "斬", "K": "重", "U": "挑", "I": "霜"},
+	"mage": {"J": "焰", "K": "爆", "U": "雷", "I": "冰"},
+	"elf": {"J": "射", "K": "貫", "U": "風", "I": "藤"},
 }
+const COMMON := {"jump": "躍", "dodge": "閃", "ult": "絕"}
+const KCOL := {"J": Color("ff9a5a"), "K": Color("ffd36a"), "U": Color("c0a0ff"), "I": Color("7fd8ff")}
 
 
 func _ready() -> void:
@@ -59,15 +68,18 @@ func buttons() -> Dictionary:
 	var e := s.end
 	if G.touch_mode:
 		return {
-			"light": [Vector2(e.x - 118, e.y - 118), 72.0], "heavy": [Vector2(e.x - 262, e.y - 82), 52.0],
-			"dodge": [Vector2(e.x - 252, e.y - 200), 46.0], "s1": [Vector2(e.x - 158, e.y - 262), 46.0],
-			"s2": [Vector2(e.x - 52, e.y - 254), 46.0], "ult": [Vector2(e.x - 100, e.y - 368), 52.0],
-			"potion": [Vector2(e.x - 370, e.y - 62), 38.0], "pause": [Vector2(e.x - 40, 40), 28.0]}
-	return {
-		"light": [Vector2(e.x - 438, e.y - 58), 34.0], "heavy": [Vector2(e.x - 360, e.y - 58), 34.0],
-		"dodge": [Vector2(e.x - 282, e.y - 58), 34.0], "s1": [Vector2(e.x - 204, e.y - 58), 34.0],
-		"s2": [Vector2(e.x - 126, e.y - 58), 34.0], "ult": [Vector2(e.x - 46, e.y - 64), 40.0],
-		"potion": [Vector2(e.x - 516, e.y - 58), 34.0], "pause": [Vector2(e.x - 36, 36), 24.0]}
+			"J": [Vector2(e.x - 122, e.y - 116), 68.0], "K": [Vector2(e.x - 258, e.y - 72), 50.0],
+			"U": [Vector2(e.x - 244, e.y - 194), 50.0], "I": [Vector2(e.x - 140, e.y - 262), 50.0],
+			"jump": [Vector2(e.x - 44, e.y - 232), 42.0], "dodge": [Vector2(e.x - 368, e.y - 60), 44.0],
+			"ult": [Vector2(e.x - 356, e.y - 172), 46.0],
+			"potion": [Vector2(e.x - 470, e.y - 48), 34.0], "pause": [Vector2(e.x - 40, 40), 28.0]}
+	var o := {}
+	var x := e.x - 46.0
+	for k in ["ult", "dodge", "jump", "I", "U", "K", "J", "potion"]:
+		o[k] = [Vector2(x, e.y - 58), 32.0]
+		x -= 86.0 if k in ["ult", "jump", "J"] else 74.0
+	o["pause"] = [Vector2(e.x - 36, 36), 24.0]
+	return o
 
 
 func holding(a: String) -> bool:
@@ -142,16 +154,17 @@ func _input(e: InputEvent) -> void:
 			elif _interact_rect().has_point(e.position) and not battle.near_station.is_empty():
 				battle.interact()
 			else:
-				held[-1] = "light"
-				battle.act("light")
+				held[-1] = "J"
+				battle.act("J")
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
-			battle.act("heavy")
+			held[-2] = "K"
+			battle.act("K")
 		elif e.button_index == MOUSE_BUTTON_WHEEL_UP:
 			battle.cam_dist = maxf(9.0, battle.cam_dist - 0.7)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			battle.cam_dist = minf(17.0, battle.cam_dist + 0.7)
-	elif e is InputEventMouseButton and not e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-		held.erase(-1)
+	elif e is InputEventMouseButton and not e.pressed:
+		held.erase({MOUSE_BUTTON_LEFT: -1, MOUSE_BUTTON_RIGHT: -2}.get(e.button_index, -9))
 	elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 		battle.cam_yaw -= e.relative.x * 0.006
 	elif e.is_action_pressed("pause"):
@@ -217,6 +230,9 @@ func _process(dt: float) -> void:
 			d.t += dt
 	var h := battle.hero
 	hp_lag = move_toward(hp_lag, h.hp / h.max_hp, dt * 0.35) if hp_lag > h.hp / h.max_hp else h.hp / h.max_hp
+	stick_full = stick_full + dt if stick.length() > 0.93 else 0.0
+	move_t -= dt
+	note_t -= dt
 	queue_redraw()
 
 
@@ -270,6 +286,10 @@ func _draw() -> void:
 	_status(h, s)
 	_objective(s)
 	_buttons(h)
+	if not battle.peace:
+		_combo_line(h)
+		if note_t > 0.0:
+			_txt(Vector2(size.x * 0.5, 108), note, 18, Color("9fd8ff"), 1, false, clampf(note_t, 0, 1))
 	if stick_id >= 0:
 		draw_circle(stick_at, 92, Color(0.05, 0.03, 0.08, 0.32))
 		draw_arc(stick_at, 92, 0, TAU, 48, Color(UI.GOLD, 0.5), 2.0, true)
@@ -378,30 +398,25 @@ func _buttons(h: Hero) -> void:
 			for q in [-1, 1]:
 				draw_rect(Rect2(c.x + q * r * 0.3 - r * 0.12, c.y - r * 0.4, r * 0.24, r * 0.8), UI.PAPER)
 			continue
-		if battle.peace and k != "dodge":
+		if battle.peace and not k in ["dodge", "jump"]:
 			continue
 		var ready := true
 		var frac := 0.0
 		var col: Color = UI.PAPER
 		var txt := ""
 		match k:
-			"s1", "s2":
-				var m: float = Moves.M[h.id][k].cd * (1.0 - battle.mods.cdr)
-				frac = h.cd[k] / m
-				ready = frac <= 0.0
-				col = h.info.col
-				txt = GLYPH[h.id][k]
 			"ult":
 				frac = 1.0 - h.gauge / 100.0
 				ready = frac <= 0.0
 				col = Color("ffb03a")
-				txt = GLYPH[h.id][k]
+				txt = COMMON[k]
 			"potion":
 				frac = h.cd.potion / 6.0
 				ready = int(p.potion) > 0 and frac <= 0.0
 				col = Color("ff7a6a")
 			_:
-				txt = GLYPH[h.id][k]
+				txt = GLYPH[h.id].get(k, COMMON.get(k, ""))
+				col = KCOL.get(k, UI.PAPER)
 		draw_circle(c, r, Color(0.07, 0.05, 0.1, 0.62) if not on else Color(0.45, 0.2, 0.1, 0.8))
 		if k == "ult" and ready:
 			draw_circle(c, r * (1.12 + 0.06 * sin(t * 8.0)), Color(1, 0.6, 0.15, 0.3))
@@ -423,10 +438,28 @@ func _buttons(h: Hero) -> void:
 			_txt(c + Vector2(r * 0.72, r * 0.85), str(int(p.potion)), 20, UI.PAPER, 1)
 		else:
 			_txt(c + Vector2(0, r * 0.32), txt, int(r * 0.9), col if ready else UI.DIM, 1, true)
-		if not ready and k in ["s1", "s2"]:
-			_txt(c + Vector2(0, r * 1.02), "%.0f" % ceilf(h.cd[k]), int(r * 0.5), Color.WHITE, 1)
-		if not G.touch_mode:
-			_txt(c + Vector2(0, -r - 6), KEYS[k], 14, UI.DIM, 1)
+		if G.touch_mode:
+			if KCOL.has(k):
+				_txt(c + Vector2(r * 0.66, -r * 0.5), k, 17, UI.PAPER, 1)
+		else:
+			_txt(c + Vector2(0, -r - 6), LABEL[k], 15, UI.PAPER if KCOL.has(k) else UI.DIM, 1)
+
+
+## 目前連段：按過的鍵與招式名
+func _combo_line(h: Hero) -> void:
+	var y := size.y - (54.0 if G.touch_mode else 128.0)
+	var x := size.x * (0.44 if G.touch_mode else 0.5)
+	if h.seq != "":
+		for i in 4:
+			var c := Vector2(x - 60 + i * 40, y)
+			var dia := PackedVector2Array([c + Vector2(0, -17), c + Vector2(17, 0), c + Vector2(0, 17), c + Vector2(-17, 0)])
+			if i < h.seq.length():
+				draw_colored_polygon(dia, Color(KCOL[h.seq[i]], 0.9))
+				_txt(c + Vector2(0, 7), h.seq[i], 20, Color.WHITE, 1)
+			else:
+				draw_colored_polygon(dia, Color(0.06, 0.04, 0.09, 0.5))
+	if move_t > 0.0 and move_name != "":
+		_txt(Vector2(x, y - 28), move_name, 23, UI.PAPER, 1, true, clampf(move_t * 3.0, 0, 1))
 
 
 func _loots(s: Rect2) -> void:
@@ -483,7 +516,7 @@ func open_pause() -> void:
 	var v := _open("暫停　第 %d 層" % battle.floor_n, 620, 0, false)
 	root.set_meta("esc", true)
 	v.add_child(_stat_label())
-	v.add_child(button_row([["繼續", close, true], ["查看裝備", func(): open_smith(false), false]]))
+	v.add_child(button_row([["繼續", close, true], ["招式表", open_moves, false], ["裝備", func(): open_smith(false), false]]))
 	v.add_child(UI.label(_help_text(), 17, UI.DIM))
 	v.add_child(button_row([["設定", func():
 			var r := root
@@ -497,8 +530,49 @@ func open_pause() -> void:
 
 func _help_text() -> String:
 	if G.touch_mode:
-		return "左半邊拖曳移動，右半邊空白處拖曳可轉視角。\n輕攻擊連按最多 5 段；中途接「重」會變成不同的收尾招。\n打中敵人累積大招，滿了按「絕」。"
-	return "WASD 移動　J／左鍵 輕攻擊　K／右鍵 重攻擊　空白 閃避\nU、I 技能　O 大招　H 喝藥水　F 互動　中鍵拖曳轉視角\n輕攻擊中途接重攻擊，會依段數變成不同的收尾招。也支援手把。"
+		return "左半邊拖曳移動，推到底一會兒就會跑步；右半邊空白處拖曳可轉視角。\nJ K U I 四個攻擊鍵互相交叉，順序不同就是不同的招，第四下是收尾招。\n跑步中、跳起來（躍）再按，又是另外四種。集滿後按「絕」放大招。"
+	return "WASD 移動　按住 Shift 或快點兩下方向 跑步　空白 跳躍　L 或點一下 Shift 閃避\nJ K U I 攻擊（左鍵、右鍵、Q、E 也可以）　O 大招　H 藥水　F 互動\n四鍵交叉順序不同，招式就不同，第四下是收尾招；跑步中和空中也各有四招。"
+
+
+## 招式表
+func open_moves() -> void:
+	var id: String = battle.hero.id
+	get_tree().paused = true
+	var v := _open("招式表　%s" % battle.hero.info.name, 1080, 610)
+	var g := GridContainer.new()
+	g.columns = 5
+	g.add_theme_constant_override("h_separation", 6)
+	g.add_theme_constant_override("v_separation", 5)
+	var cell := func(txt: String, col: Color, sz := 18, serif := false) -> void:
+		var l := UI.label(txt, sz, col, serif)
+		l.custom_minimum_size = Vector2(196, 0)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		g.add_child(l)
+	cell.call("上一鍵＼這一鍵", UI.DIM, 16)
+	for k in Moves.KEYS:
+		cell.call("%s　%s" % [k, Moves.ROLE[id][k]], KCOL[k], 20, true)
+	cell.call("起手", UI.PAPER)
+	for k in Moves.KEYS:
+		cell.call(Moves.find(id, k).name, UI.PAPER)
+	for a in Moves.KEYS:
+		cell.call("%s 之後" % a, KCOL[a])
+		for k in Moves.KEYS:
+			cell.call(Moves.find(id, a + k).name, UI.PAPER)
+	for row in [["第四下收尾", "4", Color("ffd36a")], ["跑步中", "R", Color("9fe0a0")], ["空中", "A", Color("a9c6ff")]]:
+		cell.call(row[0], row[2])
+		for k in Moves.KEYS:
+			cell.call(Moves.find(id, row[1] + k).name, row[2])
+	var all := UI.vbox(12)
+	all.add_child(g)
+	all.add_child(UI.label("奧義：四下照這個順序按，威力最大，出招時無敵", 19, Color("ffb36a"), true))
+	var sg := GridContainer.new()
+	sg.columns = 3
+	sg.add_theme_constant_override("h_separation", 40)
+	sg.add_theme_constant_override("v_separation", 6)
+	for q in Moves.SECRET:
+		sg.add_child(UI.label("%s　%s" % [" ".join(q.split("")), Moves.find(id, q).name], 20, UI.PAPER))
+	all.add_child(sg)
+	v.add_child(UI.scroll(all))
 
 
 func button_row(a: Array) -> HBoxContainer:
@@ -512,8 +586,8 @@ func button_row(a: Array) -> HBoxContainer:
 
 func _stat_label() -> Label:
 	var s := battle.hero.stat
-	return UI.label("Lv.%d　攻擊 %d　生命 %d　爆擊 %d%%　冷卻 -%d%%　移動 +%d%%" % [battle.hero.level, int(battle.hero.power()), int(battle.hero.max_hp),
-		roundi(battle.mods.crit * 100), roundi(battle.mods.cdr * 100), roundi(battle.mods.speed * 100)], 19, UI.PAPER)
+	return UI.label("Lv.%d　攻擊 %d　生命 %d　爆擊 %d%%　收尾 +%d%%　移動 +%d%%" % [battle.hero.level, int(battle.hero.power()), int(battle.hero.max_hp),
+		roundi(battle.mods.crit * 100), roundi(battle.mods.fin * 100), roundi(battle.mods.speed * 100)], 19, UI.PAPER)
 
 
 func open_travel() -> void:
@@ -575,7 +649,6 @@ var _sel_slot := "weapon"
 ## can 為 false 時（戰鬥中查看）只能換裝，不能強化
 func open_smith(can := true) -> void:
 	var p := G.prof()
-	var sc_y := 0
 	var v := _open("鐵匠台" if can else "裝備", 1060, 610)
 	v.add_child(_stat_label())
 	var tabs := UI.hbox(8)
@@ -591,8 +664,14 @@ func open_smith(can := true) -> void:
 		if Gear.parse(k).slot == _sel_slot:
 			keys.append(k)
 	keys.sort_custom(func(a, b): return Gear.score(a, int(p.bag[a].plus)) > Gear.score(b, int(p.bag[b].plus)))
+	var body := UI.hbox(14)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(body)
+	body.add_child(_preview(p))
 	var list := UI.vbox(8)
-	v.add_child(UI.scroll(list))
+	var sc := UI.scroll(list)
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(sc)
 	if keys.is_empty():
 		list.add_child(UI.label("還沒有這個部位的裝備。打倒敵人、突破樓層都會掉落。", 19, UI.DIM))
 	for k in keys:
@@ -623,6 +702,47 @@ func open_smith(can := true) -> void:
 			open_smith(can), 20)
 		foot.add_child(all)
 	v.add_child(foot)
+
+
+## 穿上目前裝備的角色，會慢慢轉
+func _preview(p: Dictionary) -> Control:
+	var c := SubViewportContainer.new()
+	c.stretch = true
+	c.custom_minimum_size = Vector2(250, 0)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vp := SubViewport.new()
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_2X
+	c.add_child(vp)
+	var we := WorldEnvironment.new()
+	var en := Environment.new()
+	en.background_mode = Environment.BG_COLOR
+	en.background_color = Color("241c2c")
+	en.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	en.ambient_light_color = Color("a99fc0")
+	en.ambient_light_energy = 1.1
+	we.environment = en
+	vp.add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-35, 30, 0)
+	vp.add_child(sun)
+	var cam := Camera3D.new()
+	cam.fov = 34
+	cam.position = Vector3(0, 1.15, 4.6)
+	vp.add_child(cam)
+	var m := HeroModel.create(battle.hero.id, Gear.look(p))
+	m.rotation.y = _spin
+	vp.add_child(m)
+	var tm := Timer.new()
+	tm.wait_time = 0.016
+	tm.autostart = true
+	tm.process_mode = Node.PROCESS_MODE_ALWAYS
+	c.add_child(tm)
+	tm.timeout.connect(func():
+		_spin += 0.012
+		m.rotation.y = _spin
+		m.animate(0.016, 0.0))
+	return c
 
 
 func _gear_row(p: Dictionary, k: String, can: bool) -> Control:

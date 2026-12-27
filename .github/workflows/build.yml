@@ -46,13 +46,14 @@ jobs:
           echo "$HOME/godot-bin" >> "$GITHUB_PATH"
       - name: 寫入版本號
         run: |
-          V=1.0.$GITHUB_RUN_NUMBER
+          V=2.0.$GITHUB_RUN_NUMBER
           echo "VERSION=$V" >> "$GITHUB_ENV"
           sed -i "s#^version/code=.*#version/code=$((GITHUB_RUN_NUMBER + 10))#; s#^version/name=.*#version/name=\"$V\"#; s#^application/\(file\|product\)_version=.*#application/\1_version=\"$V.0\"#" export_presets.cfg
           sed -i "s#^const VERSION := .*#const VERSION := \"$V\"#" scripts/g.gd
       - name: 自動試玩第 1 到 11 層
         run: |
           godot --headless --import
+          godot --headless -- --smoke --plan=unique | grep "SMOKE OK"
           for h in knight mage elf; do
             timeout 300 godot --headless --fixed-fps 30 -- --smoke --hero=$h --from=1 --to=11 --limit=1500 | tee smoke.txt
             grep -q "SMOKE OK" smoke.txt
