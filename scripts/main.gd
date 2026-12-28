@@ -241,7 +241,7 @@ func _select_ui() -> void:
 	v.add_child(UI.label(info.desc, 19, UI.PAPER))
 	for i in 4:
 		v.add_child(UI.label("%s　%s%s" % [["火力", "耐久", "範圍", "機動"][i], "◆".repeat(info.stars[i]), "◇".repeat(5 - info.stars[i])], 20, UI.GOLD))
-	v.add_child(UI.label("J %s　K %s　U %s　I %s\n四鍵交叉連出 40 種招式　大招　%s" % [Moves.ROLE[id].J, Moves.ROLE[id].K, Moves.ROLE[id].U, Moves.ROLE[id].I, info.ult], 19, UI.PAPER))
+	v.add_child(UI.label("J 快攻　K 重擊蓄力　U 打上天　I 範圍\n四鍵交叉連出 40 多種招式　大招　%s" % info.ult, 19, UI.PAPER))
 	var has := G.has_profile(id)
 	var ln := "全新的旅程，從第 1 層開始"
 	if has:

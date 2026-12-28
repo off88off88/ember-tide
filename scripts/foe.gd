@@ -2,7 +2,7 @@ class_name Foe
 extends RefCounted
 ## 單一敵人的狀態。畫面由 Horde 統一繪製。
 
-enum { SPAWN, CHASE, WINDUP, SWING, HURT, AIR, DOWN, DEAD }
+enum { SPAWN, CHASE, WINDUP, SWING, HURT, AIR, DOWN, DEAD, RUSH, BURROW, BROKEN }
 
 var type := 0
 var id := 0
@@ -37,7 +37,18 @@ var burn_tick := 0.0
 var attack_id := 0        # 避免同一招重複命中
 var pattern := 0
 var enraged := false
+var aim := Vector3.ZERO    # 出招時鎖定的位置
+var from := Vector3.ZERO
+var fly := false           # 平常飛在半空
+var shield := false        # 正面擋招，重擊才打得破
+var touched := false       # 這次衝刺已經撞到人
+var broken_t := 0.0
 
 
 func alive() -> bool:
 	return state != DEAD
+
+
+## 鑽在地下時打不到
+func hidden() -> bool:
+	return state == BURROW

@@ -30,11 +30,6 @@ var note_t := 0.0
 var _spin := -0.4
 
 const LABEL := {"J": "J", "K": "K", "U": "U", "I": "I", "jump": "空白", "dodge": "L", "ult": "O", "potion": "H", "pause": "Esc"}
-const GLYPH := {
-	"knight": {"J": "斬", "K": "重", "U": "挑", "I": "霜"},
-	"mage": {"J": "焰", "K": "爆", "U": "雷", "I": "冰"},
-	"elf": {"J": "射", "K": "貫", "U": "風", "I": "藤"},
-}
 const COMMON := {"jump": "躍", "dodge": "閃", "ult": "絕"}
 const KCOL := {"J": Color("ff9a5a"), "K": Color("ffd36a"), "U": Color("c0a0ff"), "I": Color("7fd8ff")}
 
@@ -287,6 +282,7 @@ func _draw() -> void:
 	_objective(s)
 	_buttons(h)
 	if not battle.peace:
+		_charge_bar(h)
 		_combo_line(h)
 		if note_t > 0.0:
 			_txt(Vector2(size.x * 0.5, 108), note, 18, Color("9fd8ff"), 1, false, clampf(note_t, 0, 1))
@@ -350,7 +346,9 @@ func _objective(s: Rect2) -> void:
 		var bx := s.position.x + 420.0 + (W - 800.0 - w) * 0.5
 		_txt(Vector2(bx + w * 0.5, 34), b.d.name, 24, Color("ffb08a"), 1, true)
 		_bar(Vector2(bx, 44), w, 17, b.hp / b.max_hp, Color("c8324a") if not b.enraged else Color("ff5a2a"))
-		_bar(Vector2(bx - 4, 66), w * 0.6, 5, b.poise / 100.0, Color("ffe28a"))
+		var br := b.state == Foe.BROKEN
+		_bar(Vector2(bx - 4, 66), w * 0.6, 6, 1.0 - b.poise / 100.0 if not br else 1.0 - b.t / b.broken_t, Color("c0a0ff") if not br else Color("ffe28a"))
+		_txt(Vector2(bx + w * 0.6 + 8, 76), "破防中" if br else "破防", 15, Color("ffe28a") if br else UI.DIM)
 	else:
 		_txt(Vector2(W * 0.5, 38), "%d 層" % battle.floor_n, 30, UI.PAPER, 1, true)
 		var line := ""
@@ -415,7 +413,7 @@ func _buttons(h: Hero) -> void:
 				ready = int(p.potion) > 0 and frac <= 0.0
 				col = Color("ff7a6a")
 			_:
-				txt = GLYPH[h.id].get(k, COMMON.get(k, ""))
+				txt = {"J": "快", "K": "重", "U": "控", "I": "範"}.get(k, COMMON.get(k, ""))
 				col = KCOL.get(k, UI.PAPER)
 		draw_circle(c, r, Color(0.07, 0.05, 0.1, 0.62) if not on else Color(0.45, 0.2, 0.1, 0.8))
 		if k == "ult" and ready:
@@ -443,6 +441,25 @@ func _buttons(h: Hero) -> void:
 				_txt(c + Vector2(r * 0.66, -r * 0.5), k, 17, UI.PAPER, 1)
 		else:
 			_txt(c + Vector2(0, -r - 6), LABEL[k], 15, UI.PAPER if KCOL.has(k) else UI.DIM, 1)
+
+
+## 蓄力計量：角色腳邊三格
+func _charge_bar(h: Hero) -> void:
+	if h.state != "charge" or battle.cam.is_position_behind(h.position):
+		return
+	var c := battle.cam.unproject_position(h.position) + Vector2(0, 34)
+	var x := c.x - 78.0
+	var from := 0.0
+	for i in 3:
+		var to: float = Moves.CHARGE_T[i]
+		var v := clampf((h.charge - from) / (to - from), 0.0, 1.0)
+		var col: Color = [Color("ffe28a"), Color("ff9a3a"), Color("ff5a3a")][i]
+		draw_rect(Rect2(x - 1, c.y - 1, 50, 12), Color(0.05, 0.03, 0.08, 0.85))
+		draw_rect(Rect2(x, c.y, 48.0 * v, 10), col if v >= 1.0 else Color(col, 0.55))
+		from = to
+		x += 54.0
+	if h.charge_n > 0:
+		_txt(c + Vector2(0, 32), "%s段蓄力" % ["", "一", "二", "三"][h.charge_n], 18, UI.PAPER, 1)
 
 
 ## 目前連段：按過的鍵與招式名
@@ -530,8 +547,8 @@ func open_pause() -> void:
 
 func _help_text() -> String:
 	if G.touch_mode:
-		return "左半邊拖曳移動，推到底一會兒就會跑步；右半邊空白處拖曳可轉視角。\nJ K U I 四個攻擊鍵互相交叉，順序不同就是不同的招，第四下是收尾招。\n跑步中、跳起來（躍）再按，又是另外四種。集滿後按「絕」放大招。"
-	return "WASD 移動　按住 Shift 或快點兩下方向 跑步　空白 跳躍　L 或點一下 Shift 閃避\nJ K U I 攻擊（左鍵、右鍵、Q、E 也可以）　O 大招　H 藥水　F 互動\n四鍵交叉順序不同，招式就不同，第四下是收尾招；跑步中和空中也各有四招。"
+		return "左半邊拖曳移動，推到底一會兒就會跑步；右半邊空白處拖曳可轉視角。\nJ 快攻　K 重擊（按住蓄力三段）　U 打上天　I 範圍，四鍵交叉出招，第四下是收尾招。\n跑步中、跳起來（躍）再按，又是另外四種。集滿後按「絕」放大招。"
+	return "WASD 移動　按住 Shift 或快點兩下方向 跑步　空白 跳躍　L 或點一下 Shift 閃避\n攻擊也可以用左鍵、右鍵、Q、E　O 大招　H 藥水　F 互動\nJ 快攻　K 重擊（按住蓄力三段）　U 打上天　I 範圍；四鍵交叉出招，第四下是收尾招，跑步中和空中也各有四招。"
 
 
 ## 招式表
@@ -550,7 +567,7 @@ func open_moves() -> void:
 		g.add_child(l)
 	cell.call("上一鍵＼這一鍵", UI.DIM, 16)
 	for k in Moves.KEYS:
-		cell.call("%s　%s" % [k, Moves.ROLE[id][k]], KCOL[k], 20, true)
+		cell.call("%s　%s" % [k, Moves.ROLE_NAME[k]], KCOL[k], 20, true)
 	cell.call("起手", UI.PAPER)
 	for k in Moves.KEYS:
 		cell.call(Moves.find(id, k).name, UI.PAPER)
@@ -563,6 +580,11 @@ func open_moves() -> void:
 		for k in Moves.KEYS:
 			cell.call(Moves.find(id, row[1] + k).name, row[2])
 	var all := UI.vbox(12)
+	all.add_child(UI.label("最後一鍵決定收尾效果：J 快攻打前方少數敵人，大招集得最快　K 重擊傷害高、能破盾\nU 控制把小怪打上天（浮空多受三成傷害）、累積破防　I 範圍每下較輕，但掃一大片", 18, UI.PAPER))
+	var cn := PackedStringArray()
+	for i in 3:
+		cn.append("%s段 %s" % ["一二三"[i], Moves.CHARGE[id]["C%d" % (i + 1)][4]])
+	all.add_child(UI.label("按住 K 蓄力　%s　（單體／直線／周圍）" % "　".join(cn), 19, KCOL["K"], true))
 	all.add_child(g)
 	all.add_child(UI.label("奧義：四下照這個順序按，威力最大，出招時無敵", 19, Color("ffb36a"), true))
 	var sg := GridContainer.new()

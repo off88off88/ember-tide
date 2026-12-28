@@ -14,7 +14,7 @@ var _cyl: CylinderMesh
 
 
 func _ready() -> void:
-	for s in ["slash", "ring", "pillar", "spark", "warn"]:
+	for s in ["slash", "ring", "pillar", "spark", "warn", "lane"]:
 		_shaders[s] = load("res://shaders/%s.gdshader" % s)
 	_plane = PlaneMesh.new()
 	_plane.size = Vector2(2, 2)
@@ -109,6 +109,13 @@ func pillar(at: Vector3, r: float, h: float, col: Color, life := 0.6, swirl := 3
 
 func warn(at: Vector3, r: float, life: float) -> MeshInstance3D:
 	return _spawn(_plane, "warn", Color.RED, Transform3D(Basis.from_scale(Vector3(r, 1, r)), at + Vector3.UP * 0.08), life)
+
+
+## 直線衝刺的預警帶
+func lane(a: Vector3, b: Vector3, w: float, life: float) -> void:
+	var d := b - a
+	var y := atan2(d.x, d.z)
+	_spawn(_plane, "lane", Color.RED, Transform3D(Basis(Vector3.UP, y) * Basis.from_scale(Vector3(w, 1, d.length() * 0.5)), (a + b) * 0.5 + Vector3.UP * 0.08), life)
 
 
 ## 兩點間的閃電

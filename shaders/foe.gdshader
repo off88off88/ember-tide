@@ -21,6 +21,13 @@ void vertex() {
 		VERTEX.y += abs(cos(cd.x)) * 0.05;
 		VERTEX.z += cd.y * -0.12 * VERTEX.y;
 	}
+	// 翅膀：繞身體前後軸拍動
+	if (limb == 6 || limb == 7) {
+		float g = sin(TIME * 17.0 + cd.x) * 0.75 * (limb == 6 ? 1.0 : -1.0);
+		float gc = cos(g), gs = sin(g);
+		vec2 q = vec2(VERTEX.x, VERTEX.y - UV2.x);
+		VERTEX.xy = vec2(q.x * gc - q.y * gs, q.x * gs + q.y * gc + UV2.x);
+	}
 	COLOR.rgb = pow(COLOR.rgb, vec3(1.35));
 	fx = cd.yzw;
 }

@@ -24,13 +24,24 @@
 | 大招 | O（或 R） | RT | 絕 |
 | 藥水、互動 | H、F | 十字鍵上、X | 藥瓶、畫面提示 |
 
+四鍵分工（倍率在 `scripts/moves.gd` 的 `ROLE_DMG`，打擊手感在 `scripts/horde.gd` 的 `POISE`）：
+
+| 鍵 | 定位 | 說明 |
+|---|---|---|
+| J | 快攻 | 只打前方少數敵人，大招集氣最快 |
+| K | 重擊 | 按住蓄力三段：單體、直線、周圍。小怪的輕攻擊打不斷，隊長、魔王和衝撞類的重攻擊會，打斷後保留一半蓄力 |
+| U | 控制 | 把小怪打上天，浮空時多受三成傷害；對魔王累積破防，滿了會倒地 |
+| I | 範圍 | 每下較輕，掃一大片 |
+
+小怪各有攻擊方式（`scripts/foe_data.gd` 的 `ai` 與 `tip`）：投擲、衝撞、跳撲、俯衝、鑽地、自爆、舉盾、施法、補血召喚。各區出現哪些在 `scripts/zones.gd` 的 `FROM`、`FAVOR`。
+
 四個攻擊鍵依「上一鍵、這一鍵」接出不同招式，第四下是收尾招，另有六組奧義；跑步中與空中各有四招。遊戲內「暫停 → 招式表」有完整列表，資料在 `scripts/moves.gd`。
 
 ## 開發
 
 用 Godot 4.7.2 開啟 `project.godot`。美術由 `scripts/` 內的程式產生，音樂與音效由 `tools/make_audio.py` 合成。改了遊戲文字後要重跑 `tools/make_fonts.py`，否則新字會缺字。
 
-自動試玩：`godot --headless --fixed-fps 30 -- --smoke --hero=knight --from=1 --to=11`；加 `--plan=moves` 逐招測試、`--plan=unique` 檢查樓層不重複。
+自動試玩：`godot --headless --fixed-fps 30 -- --smoke --hero=knight --from=1 --to=11`；加 `--plan=moves` 逐招測試、`--plan=combos` 測全部四鍵順序、`--plan=charge` 測蓄力、`--plan=unique` 檢查樓層不重複。
 
 推送到 `main` 會自動試玩、打包、發佈（`.github/workflows/build.yml`）。
 

@@ -196,6 +196,13 @@ static func _fill() -> void:
 		[0.5, {"tor": Vector3(-20, 0, 0), "hd": Vector3(-18, 0, 0), "aR": Vector3(-120, 0, -60), "eR": Vector3(-10, 0, 0), "aL": Vector3(-120, 0, 60), "eL": Vector3(-10, 0, 0)}],
 		[1.0, {"tor": Vector3(-14, 0, 0), "hd": Vector3(-12, 0, 0), "aR": Vector3(-110, 0, -56), "eR": Vector3(-14, 0, 0), "aL": Vector3(-110, 0, 56), "eL": Vector3(-14, 0, 0)}]]
 	# ---- 共用 ----
+	# 蓄力：武器收在身後，重心壓低
+	for q in [["knight", L, {"tor": Vector3(10, -46, 0), "hd": Vector3(-4, 40, 0), "aR": Vector3(-150, -40, -20), "eR": Vector3(-60, 0, 0), "wp": Vector3(20, 0, 0)}],
+			["mage", crouch, {"tor": Vector3(-6, 0, 0), "aR": Vector3(-165, 0, -10), "eR": Vector3(-26, 0, 0), "aL": Vector3(-80, 0, 30), "eL": Vector3(-30, 0, 0)}],
+			["elf", R, {}]]:
+		var c := _m(q[1], q[2])
+		_lib[q[0] + ":charge"] = [[0.0, c], [1.0, c]]
+	_lib["elf:charge"] = [[0.0, _lib["elf:l2"][0][1]], [0.6, _lib["elf:l2"][1][1]], [1.0, _lib["elf:l2"][1][1]]]
 	_lib["*:dodge"] = [
 		[0.0, _m(L, {"tor": Vector3(34, 0, 0), "aR": Vector3(40, 0, -20), "aL": Vector3(40, 0, 20)})],
 		[0.6, _m(crouch, {"tor": Vector3(40, 0, 0), "aR": Vector3(50, 0, -24), "aL": Vector3(50, 0, 24)})],

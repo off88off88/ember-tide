@@ -2,6 +2,9 @@ class_name Moves
 extends RefCounted
 ## 三職業招式表。
 ## 四個攻擊鍵 J K U I 依「上一鍵、這一鍵」接出不同招式，第四鍵是收尾，特定順序則是奧義。
+## 傷害由分工決定，表內的 dmg 只代表同一招各段之間的比例：
+##   J 快攻：打前方少數敵人、集氣最快　　K 重擊：傷害高，按住可蓄力三段
+##   U 控制：打上天、累積破防　　　　　　I 範圍：每下輕，但掃一大片
 ## 每招：[動作, 秒數, 位移, 事件, 名稱]；事件：[時間比例, 種類, 參數]，dmg 為攻擊力倍率。
 
 const BLUE := Color(0.35, 0.7, 1.0)
@@ -26,12 +29,6 @@ const INFO := {
 const KEYS := ["J", "K", "U", "I"]
 ## 六組奧義的按法，三職業共用，效果各不相同
 const SECRET := ["JKUI", "IUKJ", "JJKK", "KKJJ", "UUII", "JUJU"]
-const ROLE := {
-	"knight": {"J": "快斬", "K": "重劈", "U": "挑空", "I": "霜氣"},
-	"mage": {"J": "火彈", "K": "爆破", "U": "雷擊", "I": "寒冰"},
-	"elf": {"J": "連射", "K": "貫穿", "U": "風踢", "I": "藤蔓"},
-}
-
 const RAW := {
 	"knight": {
 		"J": ["l1", 0.4, 1.3, [[0.3, "arc", {"r": 3.5, "a": 75, "dmg": 0.9, "kb": 3.0, "tilt": 8}]], "橫斬"],
@@ -161,19 +158,98 @@ const RAW := {
 	},
 }
 
+## K 蓄力三段：秒數達標就升一段
+const CHARGE_T := [0.45, 1.0, 1.7]
+const CHARGE := {
+	"knight": {
+		"C1": ["l3", 0.5, 2.4, [[0.34, "line", {"len": 4.4, "w": 1.0, "dmg": 3.0, "kb": 12.0, "max": 1}]], "蓄勢斷甲"],
+		"C2": ["thrust", 0.62, 9.0, [[0.05, "sfx", "dash"], [0.3, "line", {"len": 10.0, "w": 1.5, "dmg": 4.5, "kb": 13.0, "up": 4.0}]], "貫陣突"],
+		"C3": ["l5", 0.9, 2.0, [[0.45, "quake", {"r": 7.6, "f": 0.8, "dmg": 7.0, "core": 10, "kb": 15.0, "up": 10.0, "col": GOLD}]], "崩岳"]},
+	"mage": {
+		"C1": ["l3", 0.5, 0.0, [[0.34, "proj", {"kind": "orb", "n": 1, "dmg": 3.0, "spd": 24.0, "boom": 1.3, "max": 1}]], "凝炎彈"],
+		"C2": ["cast", 0.66, 0.0, [[0.36, "beam", {"len": 14.0, "w": 1.4, "dmg": 4.5, "kb": 9.0, "up": 3.0, "col": FIRE}]], "熔線"],
+		"C3": ["slam", 0.95, 0.0, [[0.4, "quake", {"r": 8.0, "f": 0.0, "dmg": 7.0, "core": 10, "kb": 14.0, "up": 10.0, "col": FIRE}]], "燼星爆"]},
+	"elf": {
+		"C1": ["l2", 0.46, -0.8, [[0.3, "proj", {"kind": "bolt", "n": 1, "dmg": 3.0, "spd": 42.0, "pierce": 1}]], "凝息箭"],
+		"C2": ["l2", 0.6, -1.6, [[0.3, "beam", {"len": 15.0, "w": 1.2, "dmg": 4.5, "kb": 10.0, "up": 3.0, "col": WIND}]], "穿林一線"],
+		"C3": ["spin", 0.9, 0.0, [[0.4, "quake", {"r": 7.6, "f": 0.0, "dmg": 7.0, "core": 10, "kb": 15.0, "up": 10.0, "col": WIND}]], "嵐爆"]},
+}
+
+const ROLE_NAME := {"J": "快攻", "K": "重擊", "U": "控制", "I": "範圍"}
+const ROLE_DMG := {"J": 1.0, "K": 2.2, "U": 0.7, "I": 0.6}
+const ROLE_MAX := {"J": 3, "K": 3}
+
 static var _built := {}
+
+
+## 一招對同一個目標大約會打出多少倍率
+static func _weight(ev: Array) -> float:
+	var sum := 0.0
+	for e in ev:
+		var p = e[2]
+		match e[1]:
+			"arc", "line", "beam", "quake", "nova", "cone", "frost", "vines", "pillars", "meteor", "dive": sum += p.dmg
+			"wave", "proj": sum += p.dmg * (1.0 if p.n == 1 or p.get("spread", 0.0) > 20.0 else minf(p.n, 1.0 + 9.0 / maxf(3.0, p.spread)))
+			"storm", "rain": sum += p.dmg * p.life / 0.22 * 0.7
+			"spin": sum += p.dmg * p.n
+			"volley": sum += p.dmg * p.n * 1.4
+			"chain": sum += p.dmg * 1.3
+			"ram": sum += 0.45
+	return maxf(sum, 0.1)
+
+
+## 把一招調成所屬按鍵的分工
+static func _shape(code: String, ev: Array) -> Array:
+	var o := ev.duplicate(true)
+	if code == "ult" or code == "KKJJ" or code.begins_with("C"):
+		return o
+	var role := code[-1]
+	var secret := code.length() == 4
+	var fin := secret or code.begins_with("4")
+	var want: float = ROLE_DMG[role]
+	if secret:
+		want = 5.0
+	elif fin:
+		want *= {"J": 1.9, "K": 1.6, "U": 2.0, "I": 2.2}[role]
+	elif code == "JJJ":
+		want *= 1.2
+	elif code.length() == 2:
+		want *= {"R": 1.25, "A": 1.1}.get(code[0], 1.1)
+	var mul := want / _weight(ev)
+	for e in o:
+		if not e[2] is Dictionary:
+			continue
+		var p: Dictionary = e[2]
+		p["dmg"] = p.get("dmg", 0.45) * mul
+		if secret:
+			continue
+		match role:
+			"J", "K":
+				p["max"] = ROLE_MAX[role] * (3 if fin else 1)
+				if p.has("pierce"):
+					p.pierce = mini(p.pierce, 2 if role == "J" else 4)
+			"U":
+				if e[1] in ["arc", "pillars", "nova", "quake", "proj"]:
+					p["up"] = maxf(p.get("up", 0.0), 11.0)
+			"I":
+				if p.has("r"):
+					p.r *= 1.2
+				if p.has("pierce"):
+					p.pierce = 99
+	return o
 
 
 ## 取得招式；seq 是目前已按的攻擊鍵（含這一次）
 static func find(id: String, code: String) -> Dictionary:
 	var k := id + code
 	if not _built.has(k):
-		var r: Array = RAW[id][code]
+		var r: Array = RAW[id][code] if RAW[id].has(code) else CHARGE[id][code]
 		var secret: bool = code.length() == 4
 		var fin: bool = secret or code.begins_with("4")
-		_built[k] = {"code": code, "anim": r[0], "dur": r[1], "go": r[2], "ev": r[3], "name": r[4], "secret": secret, "fin": fin or code == "ult",
-			"can": 1.0 if code == "ult" else (0.86 if fin else (0.98 if code == "AK" else 0.66)),
-			"inv": secret or code == "ult" or code in ["AK", "RU"]}
+		_built[k] = {"code": code, "anim": r[0], "dur": r[1] * (0.94 if code[-1] == "J" else 1.0), "go": r[2], "ev": _shape(code, r[3]), "name": r[4], "secret": secret, "fin": fin or code == "ult",
+			"can": 1.0 if code == "ult" else (0.86 if fin else (0.98 if code == "AK" else {"J": 0.62, "I": 0.78}.get(code[-1], 0.68))),
+			"key": "X" if secret and code != "KKJJ" or code == "ult" else ("K" if code.begins_with("C") else code[-1]),
+			"inv": secret or code == "ult" or code in ["AK", "RU", "C3"]}
 	return _built[k]
 
 

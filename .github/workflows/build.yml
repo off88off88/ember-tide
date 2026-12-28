@@ -56,6 +56,7 @@ jobs:
           godot --headless --import
           godot --headless -- --smoke --plan=unique | grep "SMOKE OK"
           for h in knight mage elf; do
+            timeout 120 godot --headless --fixed-fps 60 -- --smoke --hero=$h --plan=charge | grep "SMOKE OK"
             timeout 300 godot --headless --fixed-fps 30 -- --smoke --hero=$h --from=1 --to=11 --limit=1500 | tee smoke.txt
             grep -q "SMOKE OK" smoke.txt
           done

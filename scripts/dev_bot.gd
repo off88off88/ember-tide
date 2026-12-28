@@ -19,6 +19,7 @@ var deaths := 0
 var lines := PackedStringArray()
 var god := false
 var back := false
+var hold := 0.0
 var only_gap := 0.0
 var bias := 0.0
 var limit := 900.0
@@ -60,6 +61,10 @@ func _ready() -> void:
 		_doll_tour()
 	elif plan == "moves":
 		_move_tour()
+	elif plan == "charge":
+		_charge_check()
+	elif plan == "foes":
+		_foe_tour()
 	elif plan == "combos":
 		_combo_check()
 	elif plan == "unique":
@@ -219,6 +224,107 @@ func _doll_tour() -> void:
 	get_tree().quit(0)
 
 
+## 小怪造型一覽，以及每種特殊攻擊的預兆
+func _foe_tour() -> void:
+	G.hero_id = hero_id
+	_prepare(15)
+	main.start(hero_id, 12)
+	var b: Battle = main.battle
+	await _wait(0.6)
+	b.quest.n = 99999.0
+	b.spawn_t = 999.0
+	b.horde.foes.clear()
+	b.hud.visible = false
+	var c := Vector3(0, 0, 3)
+	b.hero.position = c + Vector3(0, 0, 2.5)
+	b.hero.inv = 99.0
+	for i in 12:
+		var f := b.horde.spawn(i, c + Vector3((i % 6 - 2.5) * 2.0, 0, -1.0 - (i / 6) * 2.4))
+		f.cd = 99.0
+		f.yaw = 0.0
+	b.cam_dist = 9.0
+	await _wait(1.0)
+	await shot("foes")
+	b.hud.visible = true
+	b.cam_dist = 12.5
+	for t in [FoeData.SLING, FoeData.BOAR, FoeData.HOUND, FoeData.BAT, FoeData.MOLE, FoeData.BOMB, FoeData.GUARD, FoeData.PRIEST, FoeData.CAPTAIN]:
+		b.horde.foes.clear()
+		b.hero.inv = 99.0
+		b.hero.position = c
+		var gap := 2.0 if t in [FoeData.BOMB, FoeData.GUARD] else 5.5
+		for i in 3:
+			var f := b.horde.spawn(t, c + Vector3((i - 1) * 3.0, 0, -gap))
+			f.cd = 0.5
+			f.pattern = 1 if t == FoeData.CAPTAIN else 0
+		if t == FoeData.GUARD:
+			await _wait(0.5)
+			b.hero.press("J")
+			await _wait(0.2)
+		else:
+			await _wait(1.2)
+		await shot("foe_%s_a" % FoeData.T[t].ai if t != FoeData.CAPTAIN else "foe_captain_a")
+		await _wait(0.45)
+		await shot("foe_%s_b" % FoeData.T[t].ai if t != FoeData.CAPTAIN else "foe_captain_b")
+	b.horde.foes.clear()
+	b.hero.position = c
+	for i in 9:
+		b.horde.spawn(FoeData.BONE, c + Vector3((i % 3 - 1) * 2.0, 0, -4.0 - (i / 3) * 1.4)).cd = 9.0
+	b.hero.hold_key = "K"
+	b.hero.press("K")
+	await _wait(1.3)
+	await shot("charge")
+	b.hero.hold_key = ""
+	await _wait(0.35)
+	await shot("charge_c2")
+	get_tree().quit(0)
+
+
+## K 蓄力三段各放一次，再驗證輕攻擊打不斷、重擊打斷後留一半
+func _charge_check() -> void:
+	G.hero_id = hero_id
+	_prepare(5)
+	main.start(hero_id, 2)
+	var b: Battle = main.battle
+	await _wait(0.5)
+	b.quest.n = 99999.0
+	b.spawn_t = 999.0
+	var h := b.hero
+	var bad := 0
+	for i in 4:
+		b.horde.foes.clear()
+		h.reset()
+		h.trace.clear()
+		h.hold_key = "K"
+		h.press("K")
+		await _wait(0.12 if i == 0 else Moves.CHARGE_T[i - 1] + 0.3)
+		h.hold_key = ""
+		await _wait(0.5)
+		var want: String = ["K", "C1", "C2", "C3"][i]
+		if h.trace.is_empty() or h.trace[-1] != want:
+			bad += 1
+			print("SMOKE FAIL %s 蓄力應為 %s 實得 %s" % [hero_id, want, h.trace])
+		await _wait(1.5)
+	b.horde.foes.clear()
+	h.reset()
+	h.inv = 0.0
+	h.hold_key = "K"
+	h.press("K")
+	await _wait(1.0)
+	h.take_hit(1.0, Vector3.BACK)
+	if h.state != "charge":
+		bad += 1
+		print("SMOKE FAIL %s 輕攻擊打斷了蓄力" % hero_id)
+	h.inv = 0.0
+	var before := h.charge
+	h.take_hit(1.0, Vector3.BACK, true)
+	if h.state == "charge" or absf(h.charge_keep - before * 0.5) > 0.01:
+		bad += 1
+		print("SMOKE FAIL %s 重擊後 %s 蓄力 %.2f 留下 %.2f" % [hero_id, h.state, before, h.charge_keep])
+	h.hold_key = ""
+	print("SMOKE %s %s 蓄力測完，錯 %d 項" % ["OK" if bad == 0 else "FAIL", hero_id, bad])
+	get_tree().quit(1 if bad else 0)
+
+
 ## 每一招都實際放一次，確認沒有錯誤並量傷害
 func _move_tour() -> void:
 	G.hero_id = hero_id
@@ -227,8 +333,9 @@ func _move_tour() -> void:
 	var b: Battle = main.battle
 	await _wait(0.5)
 	b.quest.n = 99999.0
-	for code in Moves.RAW[hero_id]:
+	for code in Moves.RAW[hero_id].keys() + Moves.CHARGE[hero_id].keys():
 		b.horde.foes.clear()
+		b.areas.clear()
 		b.hero.position = Vector3(0, 0, b.world.edge(0.0) * 0.45)
 		b.hero.yaw = PI
 		if b.hero.state == "act":
@@ -383,6 +490,8 @@ func _process(dt: float) -> void:
 	h.stick = Vector2(goal.x, goal.z).normalized() if goal.length() > 0.3 else Vector2.ZERO
 	if h.hp < h.max_hp * 0.4:
 		h.drink()
+	hold -= dt
+	h.hold_key = "K" if hold > 0.0 else ""
 	if act_t <= 0.0:
 		act_t = 0.11
 		if danger:
@@ -394,8 +503,20 @@ func _process(dt: float) -> void:
 		elif tgt and tgt.pos.distance_to(h.position) < h.info.aim + 1.0:
 			var r := randf()
 			h.sprint_hold = r > 0.7
-			if r < 0.04:
+			var want := ""
+			if tgt.shield:
+				want = "K"
+			elif tgt.fly and tgt.pos.y > 1.0:
+				want = "U"
+			if h.state == "charge":
+				pass
+			elif r < 0.04:
 				h.press("jump")
+			elif want != "" and randf() < 0.7:
+				h.press(want)
+			elif randf() < 0.12 and tgt.pos.distance_to(h.position) < 5.0:
+				hold = randf_range(0.5, 1.9)      # 偶爾蓄力
+				h.press("K")
 			else:
 				h.press(plan_keys[plan_i])
 				if h.state == "act" and h.move_id != last_move:

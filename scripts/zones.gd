@@ -5,25 +5,25 @@ extends RefCounted
 const F := preload("res://scripts/foe_data.gd")
 
 const LIST := [
-	{"name": "灰穗前庭", "sub": "塔腳的荒田還記得收成的季節", "boss": F.WARLORD, "mix": {F.IMP: 8, F.BONE: 2}, "prop": "wheat",
+	{"name": "灰穗前庭", "sub": "塔腳的荒田還記得收成的季節", "boss": F.WARLORD, "prop": "wheat",
 		"floor": ["6a6048", "857a58", "4c4636"], "wall": "5c5548", "light": "ffe0b0", "amb": "8a83a0", "sky": ["e39a5b", "5a4a6e"], "glow": "000000", "acc": "ff9a3a"},
-	{"name": "苔骨迴廊", "sub": "藤蔓長進了石頭，石頭長進了骨頭", "boss": F.COLOSSUS, "mix": {F.IMP: 4, F.BONE: 5, F.BRUTE: 0.25}, "prop": "moss",
+	{"name": "苔骨迴廊", "sub": "藤蔓長進了石頭，石頭長進了骨頭", "boss": F.COLOSSUS, "prop": "moss",
 		"floor": ["4d5a45", "64754f", "39443a"], "wall": "4c5a4c", "light": "e4f2c4", "amb": "6f8f8a", "sky": ["8fb48a", "2f4a50"], "glow": "000000", "acc": "9be36a"},
-	{"name": "沉鐘地窖", "sub": "鐘聲停止的那天，沒有人下葬", "boss": F.BELL, "mix": {F.BONE: 6, F.CULT: 1.6, F.HOUND: 1}, "prop": "bell",
+	{"name": "沉鐘地窖", "sub": "鐘聲停止的那天，沒有人下葬", "boss": F.BELL, "prop": "bell",
 		"floor": ["3f4a52", "50606a", "2f373f"], "wall": "44525a", "light": "bfe6e4", "amb": "5a7a94", "sky": ["3f6f78", "141f2c"], "glow": "123a38", "acc": "63f0d0"},
-	{"name": "霜晶書庫", "sub": "翻開的書頁都結了冰", "boss": F.FROST, "mix": {F.CULT: 2.4, F.BONE: 5, F.HOUND: 2}, "prop": "ice",
+	{"name": "霜晶書庫", "sub": "翻開的書頁都結了冰", "boss": F.FROST, "prop": "ice",
 		"floor": ["5a7088", "7c95ab", "45596f"], "wall": "6d86a0", "light": "e6f3ff", "amb": "8aa8d0", "sky": ["bfe0f5", "4a6a9a"], "glow": "0c2c48", "acc": "7fd8ff"},
-	{"name": "熔爐機房", "sub": "巨錘替早已無人的王國趕工", "boss": F.SMITH, "mix": {F.IMP: 6, F.BRUTE: 0.6, F.BONE: 3}, "prop": "forge",
+	{"name": "熔爐機房", "sub": "巨錘替早已無人的王國趕工", "boss": F.SMITH, "prop": "forge",
 		"floor": ["453a38", "5a4640", "2f2829"], "wall": "4a3a36", "light": "ffc890", "amb": "8a5a58", "sky": ["a8401e", "1e1014"], "glow": "ff4a10", "acc": "ffa12a"},
-	{"name": "千棘溫室", "sub": "花開得越豔，園丁就越少", "boss": F.THORN, "mix": {F.HOUND: 4, F.IMP: 5, F.CULT: 1.4}, "prop": "flower",
+	{"name": "千棘溫室", "sub": "花開得越豔，園丁就越少", "boss": F.THORN, "prop": "flower",
 		"floor": ["4a5f3c", "6b7f45", "5a4630"], "wall": "4f6a58", "light": "fff0c8", "amb": "8f7fa8", "sky": ["f0c8a8", "5f7f9a"], "glow": "000000", "acc": "ff7ab0"},
-	{"name": "赤月獵苑", "sub": "月亮從未落下，獵人從未離開", "boss": F.MOON, "mix": {F.HOUND: 7, F.BONE: 3, F.CULT: 1.2}, "prop": "thorn",
+	{"name": "赤月獵苑", "sub": "月亮從未落下，獵人從未離開", "boss": F.MOON, "prop": "thorn",
 		"floor": ["4a3440", "5f4048", "33242e"], "wall": "4f3642", "light": "ff9a94", "amb": "7a5078", "sky": ["b8303c", "22101e"], "glow": "3a0610", "acc": "ff4a5a"},
-	{"name": "雷翼橋廊", "sub": "風暴在這一層才算得上天氣", "boss": F.STORM, "mix": {F.BONE: 5, F.CULT: 2.6, F.BRUTE: 0.7}, "prop": "storm",
+	{"name": "雷翼橋廊", "sub": "風暴在這一層才算得上天氣", "boss": F.STORM, "prop": "storm",
 		"floor": ["525c78", "6b7694", "3c4460"], "wall": "4c587c", "light": "dfe6ff", "amb": "6a74b0", "sky": ["6f82b8", "1a2040"], "glow": "1c2a66", "acc": "a9c6ff"},
-	{"name": "星骸觀測所", "sub": "望遠鏡對準的那顆星，也在看著你", "boss": F.ASTRAL, "mix": {F.CULT: 3.4, F.HOUND: 3, F.BONE: 3, F.BRUTE: 0.6}, "prop": "star",
+	{"name": "星骸觀測所", "sub": "望遠鏡對準的那顆星，也在看著你", "boss": F.ASTRAL, "prop": "star",
 		"floor": ["37305a", "4c4276", "272244"], "wall": "3e3668", "light": "e0ccff", "amb": "6a58a8", "sky": ["3a2a78", "0a0820"], "glow": "3a1c78", "acc": "c79bff"},
-	{"name": "燼冠王座", "sub": "最後的火，坐在最高的椅子上", "boss": F.KING, "mix": {F.BONE: 5, F.IMP: 3, F.CULT: 2.4, F.HOUND: 2.4, F.BRUTE: 1.0}, "prop": "throne",
+	{"name": "燼冠王座", "sub": "最後的火，坐在最高的椅子上", "boss": F.KING, "prop": "throne",
 		"floor": ["2f2a34", "443a46", "1f1b24"], "wall": "3a3040", "light": "ffc8a0", "amb": "7a4a60", "sky": ["c8501e", "120a14"], "glow": "ff5a1a", "acc": "ff8a2a"},
 ]
 
@@ -108,14 +108,51 @@ static func quest(n: int) -> Dictionary:
 			return {"kind": "slay", "n": 48 + (n % 10) * 6 + z * 5, "text": "擊破敵人"}
 
 
-static func pick(z: int) -> int:
-	var mix: Dictionary = LIST[z].mix
+## 各種怪從第幾層開始出現
+const FROM := {F.IMP: 1, F.BONE: 2, F.SLING: 2, F.HOUND: 3, F.BOAR: 4, F.BOMB: 5, F.GUARD: 6, F.BAT: 7, F.CULT: 8, F.PRIEST: 9, F.BRUTE: 12, F.MOLE: 13}
+## 每區偏好的兩種特殊怪
+const FAVOR := [[F.SLING, F.BOAR], [F.MOLE, F.GUARD], [F.GUARD, F.CULT], [F.CULT, F.BAT], [F.BOMB, F.SLING], [F.HOUND, F.MOLE], [F.HOUND, F.BOAR], [F.BAT, F.GUARD], [F.CULT, F.PRIEST], [F.BRUTE, F.PRIEST]]
+
+static var _mix := {}
+
+
+## 這一層的怪物組合：兩種步兵加上三到五種特殊怪，每層不同
+static func mix(n: int) -> Dictionary:
+	if _mix.has(n):
+		return _mix[n]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = n * 7919 + 11
+	var o := {F.IMP: 3.0, F.BONE: 1.0 + minf(2.0, n * 0.08)}
+	var pool := []
+	for t in FROM:
+		if FROM[t] <= n and not o.has(t):
+			pool.append(t)
+	for t in pool:
+		if FROM[t] == n:
+			o[t] = 2.2           # 新登場的這層一定看得到
+	for t in FAVOR[zone(n)]:
+		if t in pool:
+			o[t] = 1.5
+	var want := mini(pool.size(), 3 + zone(n) / 4)
+	while o.size() - 2 < want:
+		var t: int = pool[rng.randi() % pool.size()]
+		if not o.has(t):
+			o[t] = rng.randf_range(0.8, 1.4)
+	for t in o:
+		if t in [F.PRIEST, F.BRUTE]:
+			o[t] *= 0.45
+	_mix[n] = o
+	return o
+
+
+static func pick(n: int) -> int:
+	var m := mix(n)
 	var sum := 0.0
-	for k in mix:
-		sum += mix[k]
+	for k in m:
+		sum += m[k]
 	var x := randf() * sum
-	for k in mix:
-		x -= mix[k]
+	for k in m:
+		x -= m[k]
 		if x <= 0.0:
 			return k
 	return F.IMP
