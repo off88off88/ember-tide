@@ -31,8 +31,11 @@ var run_t := 0.0
 var dive := {}
 var look := ""
 var blob: MeshInstance3D
-var buffer := ""
-var buffer_t := 0.0
+var queue: Array[String] = []   # 先按好的攻擊鍵，依序接著出
+var queue_t := 0.0
+var cmd := ""             # 跳、閃、大招，優先於攻擊
+var cmd_t := 0.0
+var chain_air := false    # 因連段招式離地（不是自己跳的），落地前仍算同一套連段
 var inv := 0.0
 var cd := {"dodge": 0.0, "potion": 0.0}
 var buff := 0.0
@@ -40,6 +43,8 @@ var flash := 0.0
 var repeat := {}
 var stick := Vector2.ZERO
 var hold_key := ""
+var hold_t := 0.0
+var trace := []           # 出過的招，測試用
 var step_t := 0.0
 
 
@@ -78,6 +83,20 @@ func refresh(full := false) -> void:
 	battle.calc_mods()
 
 
+## 清掉連段與動作，回到站姿
+func reset() -> void:
+	if state == "act":
+		_end_act()
+	state = "move"
+	seq = ""
+	queue.clear()
+	cmd = ""
+	air = false
+	chain_air = false
+	vy = 0.0
+	position.y = 0.0
+
+
 func power() -> float:
 	return stat.atk * info.atk * (1.0 + battle.bless.get("atk", 0.0)) * (1.35 if buff > 0.0 else 1.0)
 
@@ -95,8 +114,19 @@ func fwd() -> Vector3:
 
 
 func press(a: String) -> void:
-	buffer = a
-	buffer_t = 0.28
+	if not a in Moves.KEYS:
+		cmd = a
+		cmd_t = 0.28
+		queue.clear()
+		return
+	if state != "act":
+		queue = [a]
+		queue_t = 0.28
+		return
+	# 出招中連按會全部記住，最多記到這一套的第四下
+	var room := 2 if seq == "" else 4 - seq.length()
+	if queue.size() < maxi(1, room):
+		queue.append(a)
 
 
 func step(dt: float) -> void:
@@ -107,9 +137,15 @@ func step(dt: float) -> void:
 	seq_t -= dt
 	if seq_t <= 0.0 and state == "move":
 		seq = ""
-	buffer_t -= dt
-	if buffer_t <= 0.0:
-		buffer = hold_key
+	cmd_t -= dt
+	if cmd_t <= 0.0:
+		cmd = ""
+	if state != "act":
+		queue_t -= dt
+		if queue_t <= 0.0:
+			queue.clear()
+	# 按住不放才會自動連打，免得點得慢一點就多出一招
+	hold_t = hold_t + dt if hold_key != "" else 0.0
 	if state != "dead" and battle.mods.regen > 0.0:
 		hp = minf(max_hp, hp + max_hp * battle.mods.regen * dt)
 	flash = maxf(0.0, flash - dt * 5.0)
@@ -151,13 +187,11 @@ func step(dt: float) -> void:
 			if dive:
 				vel *= 0.4
 			if u >= mv.can and dive.is_empty():
-				if buffer != "":
+				if _pending():
 					_end_act()
 					_consume()
-				elif want.length() > 0.3 and u >= minf(1.0, mv.can + 0.12):
+				elif u >= 1.0 or want.length() > 0.3 and u >= mv.can + 0.12:
 					_end_act()
-			if state == "act" and u >= 1.0 and dive.is_empty():
-				_end_act()
 		"dodge":
 			mt += dt
 			vel = fwd() * lerpf(17.0, 8.0, mt / 0.32)
@@ -208,6 +242,7 @@ func _vertical(dt: float) -> void:
 		air = false
 		air_dash = false
 		air_n = 0
+		chain_air = false
 		vy = 0.0
 		battle.fx.mote(position, Vector3(1.5, 0.4, 0), Color(0.4, 0.36, 0.33), 0.35, 0.7)
 		battle.fx.mote(position, Vector3(-1.5, 0.4, 0), Color(0.4, 0.36, 0.33), 0.35, 0.7)
@@ -235,14 +270,23 @@ func jump() -> void:
 	if state == "act":
 		_end_act()
 	launch(11.0)
+	chain_air = false
 	Snd.play("dash", 0.35)
 
 
+func _pending() -> bool:
+	return cmd != "" or not queue.is_empty() or (hold_key != "" and hold_t > 0.4)
+
+
 func _consume() -> void:
-	if buffer == "" or state == "dead" or state == "win":
+	if not _pending() or state == "dead" or state == "win":
 		return
-	var b := buffer
-	buffer = ""
+	var b := hold_key
+	if cmd != "":
+		b = cmd
+		cmd = ""
+	elif not queue.is_empty():
+		b = queue.pop_front()
 	match b:
 		"dodge":
 			if cd.dodge <= 0.0 and not (air and air_dash):
@@ -262,10 +306,11 @@ func _consume() -> void:
 		_start("ult")
 		battle.on_ult(mv.name)
 		return
-	if air:
+	if air and not (chain_air and seq != ""):
 		if air_n >= 5 and b != "K":
 			return
 		air_n += 1
+		chain_air = false
 		_start("A" + b)
 		seq = ""
 	elif sprint and vel.length() > info.spd * 1.15:
@@ -275,6 +320,8 @@ func _consume() -> void:
 		if seq.length() >= 4:
 			seq = ""
 		seq += b
+		if air:
+			vy = minf(vy, -20.0)   # 挑空後接招：很快落地，招式不斷
 		_start(Moves.resolve(seq))
 		if mv.fin:
 			battle.hud.callout(mv.name, Color("ffd36a") if mv.secret else info.col, 40 if mv.secret else 30)
@@ -289,6 +336,8 @@ func _consume() -> void:
 func _start(m: String) -> void:
 	state = "act"
 	move_id = m
+	if G.smoke:
+		trace.append(m)
 	mv = Moves.find(id, m)
 	sprint = false
 	run_t = 0.0
@@ -373,6 +422,7 @@ func take_hit(dmg: float, dir: Vector3) -> void:
 		return
 	state = "hurt"
 	seq = ""
+	queue.clear()
 	dive = {}
 	mt = 0.0
 	repeat = {}
@@ -410,6 +460,8 @@ func _event(kind: String, p) -> void:
 			Snd.play(p)
 		"leap", "hop":
 			launch(maxf(vy, p) if kind == "hop" else p)
+			if kind == "leap":
+				chain_air = true
 		"dive":
 			launch(4.0)
 			dive = p.duplicate()

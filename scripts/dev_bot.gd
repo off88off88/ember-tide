@@ -18,6 +18,8 @@ var act_t := 0.0
 var deaths := 0
 var lines := PackedStringArray()
 var god := false
+var back := false
+var only_gap := 0.0
 var bias := 0.0
 var limit := 900.0
 var prep := 0
@@ -41,6 +43,8 @@ func _ready() -> void:
 			"--shots": shots = q[1]
 			"--plan": plan = q[1]
 			"--limit": limit = float(q[1])
+			"--back": back = true
+			"--gap": only_gap = float(q[1])
 			"--god": god = true
 			"--prep": prep = int(q[1])
 			"--touch": G.touch_mode = true
@@ -56,6 +60,8 @@ func _ready() -> void:
 		_doll_tour()
 	elif plan == "moves":
 		_move_tour()
+	elif plan == "combos":
+		_combo_check()
 	elif plan == "unique":
 		_check_unique()
 	else:
@@ -182,29 +188,34 @@ func _doll_tour() -> void:
 	st.add_child(w)
 	w.build(1)
 	var cam := Camera3D.new()
-	cam.fov = 40
+	cam.fov = 46
 	st.add_child(cam)
-	cam.position = Vector3(0, 1.9, 13.0)
+	cam.position = Vector3(0, 2.3, 13.0)
 	cam.rotation_degrees.x = -3
 	cam.current = true
 	for id in main.ORDER:
 		var ms := []
-		for z in 10:
-			var lk := {"base": [0, 0, 0]}
+		for z in 12:
+			var lk := {}
 			for s in Gear.SLOTS:
-				lk[s] = [z, [0, 1, 2, 3, 4][z % 5], 0]
+				if z == 1 and s in ["armor", "weapon"] or z > 1:   # 第一個全裸裝，第二個只穿身體和武器
+					lk[s] = [maxi(0, z - 2), z % 5, 0]
 			var m := HeroModel.create(id, lk)
-			m.position = Vector3((z % 5 - 2) * 1.75, 2.3 if z < 5 else 0.0, 7.0)
-			m.rotation.y = 0.35
-			st.add_child(m)
+			m.position = Vector3((z % 6 - 2.5) * 1.5, 2.25 if z < 6 else 0.0, 7.0)
+			var piv := Node3D.new()      # 動作會改模型自己的轉向，所以轉外層
+			piv.position = m.position
+			piv.rotation.y = 0.35 if not back else PI - 0.5
+			m.position = Vector3.ZERO
+			piv.add_child(m)
+			st.add_child(piv)
 			ms.append(m)
-		for i in 10:
+		for i in 20:
 			for m in ms:
 				m.animate(0.05, 0.0)
 		await _wait(0.2)
-		await shot("doll_%s" % id)
+		await shot("doll_%s%s" % [id, "_back" if back else ""])
 		for m in ms:
-			m.queue_free()
+			m.get_parent().queue_free()
 	get_tree().quit(0)
 
 
@@ -247,6 +258,45 @@ func _move_tour() -> void:
 				sum += f.max_hp - f.hp
 		print("%s %-5s %s 命中 %2d 總倍率 %.1f 每秒 %.1f" % [hero_id, code, b.hero.mv.name, hit, sum / b.hero.power(), sum / b.hero.power() / b.hero.mv.dur])
 	get_tree().quit(0)
+
+
+## 256 種四鍵順序，用快、中、慢三種手速各按一次，確認每一下都接出對的招
+func _combo_check() -> void:
+	G.hero_id = hero_id
+	_prepare(5)
+	main.start(hero_id, 2)
+	var b: Battle = main.battle
+	await _wait(0.5)
+	b.quest.n = 99999.0
+	var h := b.hero
+	var bad := 0
+	for gap in ([only_gap] if only_gap > 0.0 else [0.08, 0.25, 0.6]):
+		for i in 256:
+			var keys := ""
+			for q in 4:
+				keys += Moves.KEYS[(i >> (q * 2)) & 3]
+			b.horde.foes.clear()
+			b.spawn_t = 9.0
+			h.reset()
+			h.inv = 9.0
+			h.position = Vector3.ZERO
+			h.trace.clear()
+			for c in keys:
+				h.press(c)
+				await _wait(gap)
+			var guard := 0
+			while (h.state != "move" or h.air) and guard < 100:
+				guard += 1
+				await _wait(0.1)
+			var want := []
+			for q in 4:
+				want.append(Moves.resolve(keys.substr(0, q + 1)))
+			if h.trace != want:
+				bad += 1
+				if bad < 12:
+					print("SMOKE FAIL %s 間隔 %.2f %s 應為 %s 實得 %s" % [hero_id, gap, keys, want, h.trace])
+	print("SMOKE %s %s 連段測完，錯 %d 組" % ["OK" if bad == 0 else "FAIL", hero_id, bad])
+	get_tree().quit(1 if bad else 0)
 
 
 func _process(dt: float) -> void:

@@ -688,6 +688,7 @@ func open_smith(can := true) -> void:
 					best = k
 			if best != "":
 				p.eq[s] = best
+		p["bare"] = []
 		battle.hero.refresh()
 		G.save_game()
 		open_smith(can), 20))
@@ -731,8 +732,10 @@ func _preview(p: Dictionary) -> Control:
 	cam.position = Vector3(0, 1.15, 4.6)
 	vp.add_child(cam)
 	var m := HeroModel.create(battle.hero.id, Gear.look(p))
-	m.rotation.y = _spin
-	vp.add_child(m)
+	var piv := Node3D.new()      # 動作會改模型自己的轉向，所以轉外層
+	piv.rotation.y = _spin
+	piv.add_child(m)
+	vp.add_child(piv)
 	var tm := Timer.new()
 	tm.wait_time = 0.016
 	tm.autostart = true
@@ -740,7 +743,7 @@ func _preview(p: Dictionary) -> Control:
 	c.add_child(tm)
 	tm.timeout.connect(func():
 		_spin += 0.012
-		m.rotation.y = _spin
+		piv.rotation.y = _spin
 		m.animate(0.016, 0.0))
 	return c
 
@@ -781,12 +784,17 @@ func _gear_row(p: Dictionary, k: String, can: bool) -> Control:
 					open_smith(can), 19, false, 118)
 			fu.disabled = not Gear.can_fuse(p, k)
 			h.add_child(fu)
-	var w := UI.button("裝備", func():
-		p.eq[_sel_slot] = k
+	var w := UI.button("脫下" if on else "穿上", func():
+		var bare: Array = p.get_or_add("bare", [])
+		bare.erase(_sel_slot)
+		if on:
+			p.eq.erase(_sel_slot)
+			bare.append(_sel_slot)
+		else:
+			p.eq[_sel_slot] = k
 		battle.hero.refresh()
 		G.save_game()
 		open_smith(can), 19, false, 84)
-	w.disabled = on
 	h.add_child(w)
 	return pn
 

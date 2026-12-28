@@ -190,7 +190,8 @@ func enter_floor(n: int) -> void:
 	hero.seq = ""
 	hero.yaw = PI
 	hero.vel = Vector3.ZERO
-	hero.buffer = ""
+	hero.queue.clear()
+	hero.cmd = ""
 	if hero.state != "move":
 		hero.state = "move"
 		hero.model.play("idle", 1.0, true)

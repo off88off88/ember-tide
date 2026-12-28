@@ -3,11 +3,11 @@ extends RefCounted
 ## 裝備：每件以「區域-部位-稀有度」識別，相同裝備自動疊在一起，多餘的就是強化材料。
 
 const SLOTS := ["weapon", "helm", "armor", "boots", "ring", "amulet"]
-const SLOT_NAME := {"weapon": "武器", "helm": "頭部", "armor": "身體", "boots": "腳部", "ring": "戒指", "amulet": "護符"}
+const SLOT_NAME := {"weapon": "武器", "helm": "頭部", "armor": "身體", "boots": "腳部", "ring": "手部", "amulet": "披風"}
 const NOUN := {
-	"knight": {"weapon": "長劍", "helm": "戰盔", "armor": "重鎧", "boots": "鐵靴", "ring": "戒指", "amulet": "護符"},
-	"mage": {"weapon": "法杖", "helm": "法帽", "armor": "長袍", "boots": "布靴", "ring": "戒指", "amulet": "護符"},
-	"elf": {"weapon": "長弓", "helm": "額飾", "armor": "輕甲", "boots": "皮靴", "ring": "戒指", "amulet": "護符"},
+	"knight": {"weapon": "長劍", "helm": "戰盔", "armor": "重鎧", "boots": "鐵靴", "ring": "護手", "amulet": "披風"},
+	"mage": {"weapon": "法杖", "helm": "法帽", "armor": "長袍", "boots": "布靴", "ring": "手套", "amulet": "斗篷"},
+	"elf": {"weapon": "長弓", "helm": "獵帽", "armor": "輕甲", "boots": "皮靴", "ring": "護腕", "amulet": "披肩"},
 }
 const PREFIX := ["灰穗", "苔骨", "沉鐘", "霜頁", "熔爐", "千棘", "赤月", "雷翼", "星骸", "燼冠"]
 const RARITY := ["普通", "精良", "稀有", "史詩", "傳說"]
@@ -97,6 +97,11 @@ static func total(p: Dictionary) -> Dictionary:
 	var lv := int(p.lv)
 	var o := {"atk": 20.0 + 2.0 * (lv - 1), "hp": 130.0 + 12.0 * (lv - 1), "crit": 0.05, "speed": 0.0,
 		"ult": 0.0, "fin": 0.0, "burn": 0.0, "steal": 0.0, "regen": 0.0, "area": 0.0, "atk_p": 0.0, "hp_p": 0.0}
+	# 粗布衣與木製武器也有一點基本能力
+	if not p.eq.has("weapon"):
+		o.atk += 10.0
+	if not p.eq.has("armor"):
+		o.hp += 45.0
 	for slot in p.eq:
 		var k: String = p.eq[slot]
 		if not p.bag.has(k):
@@ -118,7 +123,7 @@ static func total(p: Dictionary) -> Dictionary:
 
 ## 紙娃娃外觀：部位 -> [區域, 稀有度, 強化]
 static func look(p: Dictionary) -> Dictionary:
-	var o := {"base": [0, 0, 0]}
+	var o := {}
 	for s in p.eq:
 		if p.bag.has(p.eq[s]):
 			var d := parse(p.eq[s])
@@ -145,8 +150,8 @@ static func add(p: Dictionary, k: String) -> void:
 	else:
 		p.bag[k] = {"n": 1, "plus": 0}
 	var slot: String = parse(k).slot
-	if not p.eq.has(slot):
-		p.eq[slot] = k
+	if not p.eq.has(slot) and not slot in p.get("bare", []):
+		p.eq[slot] = k      # 空著的部位直接穿上；玩家自己脫掉的不動
 
 
 static func spare(p: Dictionary, k: String) -> int:

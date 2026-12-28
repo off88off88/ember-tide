@@ -49,16 +49,14 @@ func high() -> bool:
 
 
 func new_profile(id: String) -> Dictionary:
-	var w := Gear.key(0, "weapon", 0)
-	var a := Gear.key(0, "armor", 0)
 	return {
 		"id": id, "lv": 1, "xp": 0, "gold": 60,
 		"floor": 1,          # 目前存檔的休息樓層
 		"unlocked": 1,       # 到過最高的休息樓層
 		"best": 1, "kills": 0, "bosses": [],
 		"potion": 3, "charm": 0,
-		"bag": {w: {"n": 1, "plus": 0}, a: {"n": 1, "plus": 0}},
-		"eq": {"weapon": w, "armor": a},
+		"bag": {},           # 一開始只有粗布衣和木製武器
+		"eq": {}, "bare": [],
 	}
 
 
