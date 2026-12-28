@@ -1,0 +1,10 @@
+{
+ "build": 5,
+ "version": "2.0.5",
+ "base": 1,
+ "pack": {
+  "file": "game-5.pck",
+  "size": 3814308,
+  "sha256": "eff406f12be9da908fa2b10610e403aea603ef3b4dc0c53a473da77f61c6ce40"
+ }
+}

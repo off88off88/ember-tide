@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>燼潮戰記　安裝</title><link rel="icon" href="icon.png">
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#1b1420;color:#efe4cf;font:17px/1.7 "Noto Sans TC",system-ui,sans-serif}
+main{width:min(520px,88vw);padding:40px 0}
+img{width:112px;border-radius:14px}h1{font:900 46px/1.2 "Noto Serif TC",serif;margin:18px 0 6px}
+p{margin:0 0 22px;color:#cbbfae}
+a.b{display:block;padding:16px 20px;margin:0 0 12px;border-radius:6px;background:#2f2638;border:1px solid #57485f;color:#efe4cf;text-decoration:none;font-weight:700;font-size:19px}
+a.b.m{background:#c4552a;border-color:#e6905f;color:#fff}a.b small{display:block;font-weight:400;font-size:14px;opacity:.85}
+a.b:focus-visible{outline:3px solid #e6bd6a;outline-offset:2px}
+</style></head><body><main>
+<img src="icon.png" alt=""><h1>燼潮戰記</h1><p>選騎士、法師或妖精，從第 1 層殺上第 100 層。手機請橫著玩。裝一次就好，之後的新版遊戲會自己更新。</p>
+<div id="l">
+<a class="b" id="play" href="play/">直接在瀏覽器玩<small>第一次會下載約 13 MB，之後進標題畫面可按「安裝到這台裝置」</small></a>
+<a class="b" id="android" href="https://github.com/off88off88/ember-tide/releases/latest/download/EmberTide.apk">安裝 Android 版<small>下載後點開檔案；手機若詢問，允許瀏覽器安裝應用程式</small></a>
+<a class="b" id="win" href="https://github.com/off88off88/ember-tide/releases/latest/download/EmberTide-Setup.exe">安裝 Windows 版<small>執行後自動裝好並建立桌面捷徑，不需要系統管理員</small></a>
+</div></main><script>
+// 依裝置把最適合的安裝方式放到最上面
+var u=navigator.userAgent,id=/Android/i.test(u)?'android':/Windows/i.test(u)?'win':'play',e=document.getElementById(id);e.classList.add('m');document.getElementById('l').prepend(e);
+</script></body></html>
